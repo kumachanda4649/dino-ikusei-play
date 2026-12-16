@@ -937,13 +937,16 @@ const Engine = {
     cv.addEventListener('pointerdown', e => {
       if (e.button !== 0) return; e.preventDefault();
       const p = pt(e); this.rmx = p[0]; this.rmy = p[1];
+      // 12-16 スマホ: 画面のボタン(タッチパッド)に当たった指は、ここで受けてマウスの押し下げにしない
+      if (this.onPadDown && this.onPadDown(p[0], p[1], e)) { try { cv.setPointerCapture(e.pointerId); } catch (err) { } return; }
       if (this.onPointer && this.onPointer(p[0], p[1], 'down')) return;
       if (Input.auto) { Input.takeover(); Input._q.push({ t: 'mm', x: p[0], y: p[1] }); return; }
       Input._q.push({ t: 'mm', x: p[0], y: p[1] }, { t: 'md' });
       try { cv.setPointerCapture(e.pointerId); } catch (err) { }
     });
-    window.addEventListener('pointermove', e => { const p = pt(e); this.rmx = p[0]; this.rmy = p[1]; if (!Input.auto) Input._q.push({ t: 'mm', x: p[0], y: p[1] }); });
-    window.addEventListener('pointerup', e => { if (e.button === 0 && !Input.auto) Input._q.push({ t: 'mu' }); });
+    window.addEventListener('pointermove', e => { const p = pt(e); if (this.onPadMove && this.onPadMove(p[0], p[1], e)) return; this.rmx = p[0]; this.rmy = p[1]; if (!Input.auto) Input._q.push({ t: 'mm', x: p[0], y: p[1] }); });
+    window.addEventListener('pointerup', e => { if (this.onPadUp && this.onPadUp(e)) return; if (e.button === 0 && !Input.auto) Input._q.push({ t: 'mu' }); });
+    window.addEventListener('pointercancel', e => { if (this.onPadUp && this.onPadUp(e)) return; if (!Input.auto) Input._q.push({ t: 'mu' }); });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('blur', () => { if (!Input.auto) { for (const k in Input.k) if (Input.k[k]) Input._q.push({ t: 'ku', k }); if (Input.md) Input._q.push({ t: 'mu' }); } });
     if (q.get('auto') === '0') Input.auto = false;
@@ -13283,6 +13286,97 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     return false;
   };
 
+  // ---------- スマホ・タブレット用の画面のボタン(12-16  さん「スマホだと操作できないものがある…いろんなものがスマホ対応してない」) ----------
+  //   指で画面にふれたら出す(?touch=1 でも出る)。ボタンは場面の操作の案内(Engine.hints)のキーから作るので、場面ごとの手直しは要らない。
+  //   ・方向(W/A/S/D・矢印)は左下の十字。左右だけの場面は ◀ ▶ の2つ
+  //   ・Space / Shift は右下の丸いボタン(案内の言葉をのせる)。クリックと同じ働きのキー(「すすむ」など)や、画面を長押しする場面(かみつき)には出さない
+  //   ・ボタンに当たった指はマウスの押し下げにしない。複数の指を同時に使える(十字で動きながら突進など)
+  const PAD = { on: false, ptr: new Map(), btns: [], sig: '' };
+  try { const q = new URLSearchParams(location.search); if (q.get('touch') === '1') PAD.on = true; } catch (e) { }
+  const DIRK = { W: 'w', A: 'a', S: 's', D: 'd', '↑': 'w', '←': 'a', '↓': 's', '→': 'd' }, ACTK = { Space: 'space', Shift: 'shift' };
+  const shortLabel = s => String(s || '').split(/[（(・\/]/)[0].trim().slice(0, 6);
+  function padLayout(hints) {
+    const mouseLabels = new Set(), out = []; let hold = false;
+    for (const h of hints) if (h.mouse) { mouseLabels.add(h.label); if (h.mouse === 'hold') hold = true; }
+    const acts = [];
+    for (const h of hints) {
+      if (!h.keys || h.mouse) continue;
+      for (const k of h.keys) if (ACTK[k] && !hold && !mouseLabels.has(h.label) && !acts.some(a => a.key === ACTK[k])) acts.push({ key: ACTK[k], label: shortLabel(h.label) });
+    }
+    const dirs = new Set();
+    for (const h of hints) {
+      if (!h.keys || h.mouse || acts.some(a => a.label === shortLabel(h.label))) continue;   // しっぽ跳びの W/↑ は Space と同じ「跳ぶ」なので十字にしない
+      if (h.label === 'えらぶ') continue;   // 育成の命令は指で直接えらべる
+      for (const k of h.keys) if (DIRK[k]) dirs.add(DIRK[k]);
+    }
+    if (dirs.size) {
+      const onlyLR = !dirs.has('w') && !dirs.has('s');
+      if (onlyLR) { out.push({ kind: 'key', key: 'a', x: 96, y: 590, r: 54, icon: '◀' }, { kind: 'key', key: 'd', x: 232, y: 590, r: 54, icon: '▶' }); }
+      else out.push({ kind: 'dpad', x: 150, y: 548, r: 112, dirs });
+    }
+    const spots = [[1176, 548], [1062, 598], [1176, 430]];
+    acts.slice(0, 3).forEach((a, i) => out.push({ kind: 'key', key: a.key, x: spots[i][0], y: spots[i][1], r: 54, label: a.label }));
+    return out;
+  }
+  function padKeyAt(b, x, y) {
+    if (b.kind === 'key') return Math.hypot(x - b.x, y - b.y) <= b.r + 14 ? b.key : null;
+    const dx = x - b.x, dy = y - b.y; if (Math.hypot(dx, dy) > b.r + 20) return null;
+    if (Math.hypot(dx, dy) < 16) return '';
+    let k = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'd' : 'a') : (dy > 0 ? 's' : 'w');
+    if (!b.dirs.has(k)) { const alt = Math.abs(dx) > Math.abs(dy) ? (dy > 0 ? 's' : 'w') : (dx > 0 ? 'd' : 'a'); k = b.dirs.has(alt) ? alt : ''; }
+    return k;
+  }
+  const padActive = () => PAD.on && !Input.auto && !Engine.paused && !Scenes.busy && PAD.btns.length > 0;
+  Engine.onPadDown = (x, y, e) => {
+    if (e && (e.pointerType === 'touch' || e.pointerType === 'pen')) PAD.on = true;
+    if (!padActive()) return false;
+    for (const b of PAD.btns) {
+      const k = padKeyAt(b, x, y); if (k == null) continue;
+      unlock();
+      PAD.ptr.set(e.pointerId, { b, k });
+      if (k) Input._q.push({ t: 'kd', k });
+      return true;
+    }
+    return false;
+  };
+  Engine.onPadMove = (x, y, e) => {
+    const p = PAD.ptr.get(e.pointerId); if (!p) return false;
+    if (p.b.kind === 'dpad') { const k = padKeyAt(p.b, x, y) || ''; if (k !== p.k) { if (p.k) Input._q.push({ t: 'ku', k: p.k }); if (k) Input._q.push({ t: 'kd', k }); p.k = k; } }
+    return true;
+  };
+  Engine.onPadUp = e => {
+    const p = PAD.ptr.get(e.pointerId); if (!p) return false;
+    if (p.k) Input._q.push({ t: 'ku', k: p.k }); PAD.ptr.delete(e.pointerId); return true;
+  };
+  function drawPad(ctx) {
+    const hs = Engine.hints || [], sig = JSON.stringify(hs.map(h => [h.keys, h.mouse, h.label]));
+    if (sig !== PAD.sig) { PAD.sig = sig; PAD.btns = padLayout(hs); }
+    if (!padActive()) return;
+    const held = new Set(); for (const p of PAD.ptr.values()) if (p.k) held.add(p.k);
+    ctx.save();
+    for (const b of PAD.btns) {
+      if (b.kind === 'dpad') {
+        const arm = 44, len = b.r;
+        for (const [k, ax, ay, ic] of [['w', 0, -1, '▲'], ['s', 0, 1, '▼'], ['a', -1, 0, '◀'], ['d', 1, 0, '▶']]) {
+          if (!b.dirs.has(k)) continue;
+          const cx = b.x + ax * len * 0.6, cy = b.y + ay * len * 0.6, on = held.has(k);
+          ctx.globalAlpha = on ? 0.9 : 0.55;
+          ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx - arm, cy - arm, arm * 2, arm * 2, 14) : ctx.rect(cx - arm, cy - arm, arm * 2, arm * 2);
+          ctx.fillStyle = on ? PAL.ui.yellow : PAPER; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = INK; ctx.stroke();
+          otext(ctx, ic, cx, cy + 12, { size: 34, fill: INK, align: 'center' });
+        }
+      } else {
+        const on = held.has(b.key);
+        ctx.globalAlpha = on ? 0.92 : 0.6;
+        ctx.beginPath(); ctx.arc(b.x + 3, b.y + 4, b.r, 0, TAU); ctx.fillStyle = rgba(INK, 0.5); ctx.fill();
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fillStyle = on ? PAL.ui.yellow : PAPER; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
+        if (b.icon) otext(ctx, b.icon, b.x, b.y + 13, { size: 38, fill: INK, align: 'center' });
+        else otext(ctx, b.label, b.x, b.y + 9, { size: b.label.length > 3 ? 20 : 26, fill: INK, align: 'center', maxW: b.r * 1.8 });
+      }
+    }
+    ctx.restore();
+  }
+
   Engine.tick = dt => {
     if (Input.auto) { M.idle = 0; if (Input.mp) M.clickT = Engine.real; return; }
     // 人の操作中: タイトルで長く放置されたら自動プレイへ戻る
@@ -13320,6 +13414,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     } else {
       // 操作の案内
       if (hasUI && Engine.hints && Engine.hints.length && !Scenes.busy) UI.hintBar(ctx, Engine.hints, { y: H - 34 });
+      drawPad(ctx);
       roundBtn(ctx, BTN.auto, 'auto', true, inBtn(BTN.auto, mx, my));
       // 切り替わった直後の知らせ(1.2秒)。画面上部の大事な表示(呼びかけの譜面など)を隠さないよう、中央より少し下に出す。
       //   場面が takeoverY(数値)を持っていればその高さに出す
