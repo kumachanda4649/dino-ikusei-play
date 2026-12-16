@@ -8728,6 +8728,7 @@ const Snd = (() => {
       E.t = 0; E.g = GS.growth(); E.rex = new Actor(Rex); E.rex.play('roar');
       E.card = makeCard();
       E.lit = -1; E.rowsOn = -1; E.meetOn = false; E.titleOn = false; E.allT = -1; E.done = false; E.n = 0; E.roarN = 0;
+      E.chips = []; E.tip = -1; E.tipShow = -1;
       E.ty = new Typer([{ text: endLine(E.card) }], { cps: 24 });
       E.sd = ['sd_both/victory', 'sd_both/pet'].find(k => !Rex.isMain && Img.has(k)) || null;
       Engine.hints = [{ keys: ['Space'], mouse: 'L', label: 'すすむ・もう一度 育てる' }];
@@ -8764,6 +8765,13 @@ const Snd = (() => {
       if (t > 1.0) { E.ty.update(dt, false); typeSnd(E, 'n', E.ty.n); }
       // ボタン
       E.hot = E.allT >= 0 && UI.hit(EBTN.x, EBTN.y, EBTN.w, EBTN.h, 8);
+      // 12-17 特性の札: マウスを乗せると(指ならタップすると)説明の吹き出しが出る。札の外を押すと閉じる
+      let hv = -1; const ch = E.chips || [];
+      for (let i = 0; i < ch.length; i++) if (UI.hit(ch[i].x, ch[i].y, ch[i].w, ch[i].h, 6)) { hv = i; break; }
+      if (Input.mp && E.titleOn && !Input.auto) {
+        if (hv >= 0) { E.tip = (TOUCH.on && E.tip === hv) ? -1 : hv; sfx('tick', { vol: 0.5 }); } else E.tip = -1;
+      }
+      E.tipShow = (hv >= 0 && !TOUCH.on) ? hv : E.tip;
       if (!E.done && E.allT > 0.2 && !skip && ((Input.mp && E.hot) || Input.hit('space') || Input.hit('enter'))) {
         E.done = true; sfx('ui_ok');
         if (Flow.restart() === false) { E.done = false; E._clicked = false; }
@@ -8913,19 +8921,40 @@ const Snd = (() => {
       ctx.restore();
       // 12-17 特性(称号・育て方で付く。本編ではパッシブのステートにつなぐ想定)。名前の札を称号の下に1列で並べる
       const tr = c.traits || [];
+      E.chips = [];
       if (tr.length) {
         const k2 = clamp((t - T_TITLE - 0.3) / 0.3), y2 = ty + 30;
         ctx.save(); ctx.globalAlpha *= k2;
         otext(ctx, '特性', CX + 32, y2 + 7, { size: 17, fill: INK });
         let x = CX + 84; const fs = tr.length > 3 ? 15 : 17;
-        for (const it of tr) {
-          const w = textW(ctx, it.name, fs) + 22; if (x + w > CX + CW - 26) break;
-          const col = it.from === 'special' ? PAL.ui.yellow : it.from === 'how' ? '#cfe8ff' : '#ffffff';
-          UI.panel(ctx, x, y2 - 11, w, 25, { skew: 6, fill: col, lw: 2.5, shadow: rgba(INK, 0.45), sd: [2, 2] });
+        for (let i = 0; i < tr.length; i++) {
+          const it = tr[i], w = textW(ctx, it.name, fs) + 22; if (x + w > CX + CW - 26) break;
+          const col = it.from === 'special' ? PAL.ui.yellow : it.from === 'how' ? '#cfe8ff' : '#ffffff', on = E.tipShow === i;
+          UI.panel(ctx, x, y2 - 11, w, 25, { skew: 6, fill: col, lw: on ? 3.5 : 2.5, line: on ? PAL.ui.red : undefined, shadow: rgba(INK, 0.45), sd: [2, 2] });
           otext(ctx, it.name, x + w / 2, y2 + 7, { size: fs, fill: INK, align: 'center' });
+          E.chips.push({ x: x + ox, y: y2 - 11, w, h: 25, it });
           x += w + 8;
         }
+        // 説明の読み方の案内(右に空きがあるときだけ)
+        const hint = TOUCH.on ? 'タップで説明' : 'マウスを乗せると説明';
+        if (x + textW(ctx, hint, 13) + 4 < CX + CW - 28) otext(ctx, hint, CX + CW - 30, y2 + 6, { size: 13, fill: rgba(INK, 0.6), align: 'right' });
         ctx.restore();
+        // 説明の吹き出し(札の上に出す)
+        const sel = E.chips[E.tipShow];
+        if (sel && k2 >= 1) {
+          const it = sel.it, kind = it.from === 'special' ? '特別な称号の特性' : it.from === 'how' ? '育て方の特性' : '育てた方向の特性';
+          const head = it.name + '（' + kind + '）', bw = Math.max(textW(ctx, head, 16), textW(ctx, it.desc, 19)) + 36, bh = 62;
+          const cx0 = sel.x - ox + sel.w / 2, bx = clamp(cx0 - bw / 2, CX + 16, CX + CW - 24 - bw), by = sel.y - 12 - bh;
+          ctx.save();
+          ctx.fillStyle = rgba(INK, 0.45); ctx.fillRect(bx + 4, by + 4, bw, bh);
+          ctx.fillStyle = '#fffbe8'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx0 - 9, by + bh - 1); ctx.lineTo(cx0, by + bh + 10); ctx.lineTo(cx0 + 9, by + bh - 1); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(cx0 - 9, by + bh); ctx.lineTo(cx0, by + bh + 10); ctx.lineTo(cx0 + 9, by + bh); ctx.stroke();
+          ctx.restore();
+          otext(ctx, head, bx + 18, by + 24, { size: 16, fill: it.from === 'special' ? '#c27a00' : it.from === 'how' ? '#2a6fb0' : rgba(INK, 0.75) });
+          otext(ctx, it.desc, bx + 18, by + 50, { size: 19, fill: INK });
+        }
       }
     }
     ctx.restore();
