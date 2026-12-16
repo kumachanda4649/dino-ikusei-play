@@ -627,6 +627,55 @@ const RECRUIT = {
     pow: '剛力', spd: '俊足', tgh: 'タフ', def: '鉄壁', bond: '人なつこい',   // いちばん伸びた能力
     ALL_MIN: 60, FLAT: 12, YOUNG: 40,
   },
+  // 12-17 「育成方向によって、そして最後の成績によって、組み合わせも含めて獲得できる能力や称号が変わるように」(仮組み。案は docs/称号の案_2026-12-17.md)
+  //   称号 = 育てた方向(前半) ＋ 競技会の成績(後半)。例「疾風の」＋「覇者」=「疾風の覇者」。決まった組み合わせなら特別な称号(SPECIAL)に置き換わる
+  //   効果 = 本編の能力の上乗せ(rate。仲間入りの値に掛ける) と 特性(trait。本編ではパッシブのステート <passiveState:N> につなぐ想定・まだつないでいない)
+  TITLE2: {
+    // しきい値は、6回の育成をいろいろな選び方で計算して決めた(19歳で 攻撃・素早さ・体力・防御 はふつう 20〜100)
+    COMBO: 0.8,      // 2番目に高い能力が、いちばん上の COMBO 倍以上なら「2つの組み合わせ」の方向
+    ALL_MIN: 36, FLAT: 12,   // 4つとも ALL_MIN 以上で、上と下の差が FLAT 以内なら「万能」
+    YOUNG: 40,       // 攻撃・素早さ・体力・防御 のいちばん上が YOUNG 未満なら「のびざかり」
+    BOND_MIN: 60,    // 友好度が 4つのどれよりも高く、BOND_MIN 以上なら「絆」
+    DIR: {
+      pow: { pre: '剛顎の', rate: { atk: 0.05 }, trait: { id: 'kamikudaki', name: 'かみ砕き', desc: '会心が出やすい（会心率+5%）' } },
+      spd: { pre: '疾風の', rate: { agi: 0.05 }, trait: { id: 'sente', name: '先手取り', desc: '戦いの始めに行動ゲージが2割たまっている' } },
+      tgh: { pre: '不倒の', rate: { hp: 0.05 }, trait: { id: 'nebari', name: 'ねばり腰', desc: '体力が4分の1を切ると防御+20%' } },
+      def: { pre: '鉄壁の', rate: { def: 0.05 }, trait: { id: 'ukenagashi', name: '受け流し', desc: '受けるダメージ-8%' } },
+      bond: { pre: '絆の', rate: {}, trait: { id: 'yorisoi', name: '寄りそい', desc: '仲間をかばいやすい' } },
+      'pow+spd': { pre: '迅牙の', rate: { atk: 0.03, agi: 0.03 }, trait: { id: 'ichibanyari', name: '一番槍', desc: '最初の攻撃のダメージ+30%' } },
+      'pow+tgh': { pre: '豪腕の', rate: { atk: 0.03, hp: 0.03 }, trait: { id: 'kaeshikiba', name: '返し牙', desc: '攻撃を受けた直後の攻撃のダメージ+15%' } },
+      'pow+def': { pre: '城砕きの', rate: { atk: 0.03, def: 0.03 }, trait: { id: 'tatekudaki', name: '盾くだき', desc: 'ガードブレイクを起こしやすい（盾へのダメージ+20%）' } },
+      'spd+tgh': { pre: '長駆の', rate: { agi: 0.03, hp: 0.03 }, trait: { id: 'ikinagai', name: '息が長い', desc: '毎ターン体力が少し戻る（最大の2%）' } },
+      'spd+def': { pre: '見切りの', rate: { agi: 0.03, def: 0.03 }, trait: { id: 'mikiri', name: '見切り', desc: '攻撃をかわしやすい（回避+5%）' } },
+      'tgh+def': { pre: '金剛の', rate: { hp: 0.03, def: 0.03 }, trait: { id: 'fudou', name: '不動', desc: '状態異常にかかりにくい（-30%）' } },
+      all: { pre: '万能の', rate: { hp: 0.03, atk: 0.03, def: 0.03, agi: 0.03 }, trait: null },
+      young: { pre: 'のびざかりの', rate: {}, trait: { id: 'nobishiro', name: 'のびしろ', desc: 'もらえる経験値+15%' } },
+    },
+    // 競技会の成績(上から順に当てはめる)。wins = 1位の数、battle = 模擬戦で1位、top3 = 全種目3位以内
+    RES: [
+      { id: 'king', suf: '覇王', when: r => r.wins >= r.n && r.n >= 5, rate: { hp: 0.05, atk: 0.05, def: 0.05, agi: 0.05 } },
+      { id: 'champ', suf: '覇者', when: r => r.wins >= 3, rate: { hp: 0.03, atk: 0.03, def: 0.03, agi: 0.03 } },
+      { id: 'fighter', suf: '闘士', when: r => r.battle, rate: { hp: 0.02, atk: 0.02 } },
+      { id: 'star', suf: '新星', when: r => r.wins >= 1, rate: { agi: 0.02 } },
+      { id: 'hard', suf: '努力家', when: r => r.top3, rate: { def: 0.02 } },
+      { id: 'rookie', suf: 'ルーキー', when: () => true, rate: {} },
+    ],
+    // 特別な称号(上から順に、最初に当てはまった物)。前半＋後半の名前の代わりになり、特性が1つ増える
+    SPECIAL: [
+      { id: 'haou', name: '白亜の覇王', when: (d, r) => d === 'all' && r.wins >= r.n && r.n >= 5, trait: { id: 'oujanofuukaku', name: '王者の風格', desc: '敵の攻撃-5%・全能力+3%' }, rate: { hp: 0.03, atk: 0.03, def: 0.03, agi: 0.03 } },
+      { id: 'boukun', name: '白亜の暴君', when: (d, r) => d.includes('pow') && r.p.bite === 1 && r.p.battle === 1, trait: { id: 'boukunnohoukou', name: '暴君の咆哮', desc: '戦いの始めに敵の攻撃を1割下げる' } },
+      { id: 'kaze', name: '風の申し子', when: (d, r) => d.includes('spd') && r.p.race === 1 && r.p.tail === 1, trait: { id: 'shissou', name: '疾走', desc: '必ず逃げきれる・素早さ+5%' }, rate: { agi: 0.05 } },
+      { id: 'yama', name: '動かざる山', when: (d, r) => (d.includes('tgh') || d.includes('def')) && r.p.push === 1 && r.p.battle === 1, trait: { id: 'niou', name: '仁王立ち', desc: 'かばったときに受けるダメージが半分' } },
+      { id: 'ninki', name: 'みんなの人気者', when: (d, r) => d === 'bond' && r.n >= 1 && r.worst <= 2, trait: { id: 'ninkimono', name: '人気者', desc: '戦いのあとにもらえるお金+20%' } },
+      { id: 'bansei', name: '大器晩成', when: (d, r) => r.n >= 1 && r.best >= 4, trait: { id: 'taikibansei', name: '大器晩成', desc: 'もらえる経験値+25%' } },
+    ],
+    // 育て方で付く特性(称号とは別に、当てはまれば全部付く)。cnt = 命令ごとの回数
+    HOW: [
+      { when: c => (c.jissen || 0) >= 3, trait: { id: 'banare', name: '場慣れ', desc: '戦いの始めに様子見をしない（最初の行動が早い）' } },
+      { when: c => (c.bond || 0) >= 3, trait: { id: 'natsuki', name: 'なつき', desc: '友好度の効果が1.2倍' } },
+      { when: c => (c.rest || 0) >= 3, trait: { id: 'mypace', name: 'マイペース', desc: '疲れにくい（スタミナの減り-20%）' } },
+    ],
+  },
 };
 // 競技会の種目(順番どおりに行う)。scene = その種目の場面、stats = 上乗せが効く本編の能力と重み
 // 新しい種目は、場面ができてからここに1行足す。持久走は場面 'run' の別の型(sp.event==='endure' で 50_run.js が切り替える)
@@ -1096,8 +1145,21 @@ const CMDS = {
   guard: { id: 'guard', name: '受け止め', sub: '防御▲▲　体力▲', cost: 26, scene: 'guard', icon: 'guard' },
   bond: { id: 'bond', name: 'ふれあい', sub: '友好度▲▲　やる気▲', cost: 6, scene: 'bond', icon: 'bond' },
   rest: { id: 'rest', name: '休養', sub: 'スタミナ回復　やる気▲', cost: -55, scene: 'rest', icon: 'rest' },
+  // 12-17 「トレーニングメニューに実践を入れて。レースとかほかのやつも入れれるように」「育成の1回分にする」:
+  //   競技会の種目(PRACTICE)から1つ選んで、競技会と同じ形(相手つき・順位)で遊ぶ。その種目に効く能力(MEET_EVENTS の stats)が伸びる
+  jissen: { id: 'jissen', name: '実践', sub: '競技会の種目で鍛える', cost: 30, scene: 'jissen', icon: 'crown' },
 };
-const CMD_ORDER = ['run', 'bite', 'guard', 'bond', 'rest'];
+const CMD_ORDER = ['run', 'bite', 'guard', 'jissen', 'bond', 'rest'];
+// 実践で選べる種目(競技会と同じ)。scene = 入る場面(模擬戦は前置きなしで短い型へ直接)
+const PRACTICE = [
+  { id: 'race', name: 'レース', scene: 'run', icon: 'run' },
+  { id: 'bite', name: '力比べ', scene: 'bite', icon: 'bite' },
+  { id: 'push', name: '押し出し', scene: 'push', icon: 'guard' },
+  { id: 'tail', name: 'しっぽ跳び', scene: 'tail', icon: 'run' },
+  { id: 'battle', name: '模擬戦', scene: 'battle', icon: 'crown' },
+];
+// 本編の能力の名前(MEET_EVENTS の stats)→ 育成の能力
+const RPG2ST = { agi: 'spd', atk: 'pow', hp: 'tgh', def: 'def' };
 const GS = {
   seed: 20261115, rng: RNG(20261115), loops: 0,
   turn: 0, maxTurn: 6, age: 13,                    // 13歳から6年(6ターン)育て、19歳で競技会
@@ -1120,6 +1182,7 @@ const GS = {
     this.rng = RNG(this.seed + this.loops * 101);
     this.turn = 0; this.age = 13; this.st = { pow: 20, spd: 24, tgh: 18, def: 16, bond: RECRUIT.BOND0 }; this.stamina = 100; this.mood = 2;
     this.cmd = null; this.result = null; this.last = null; this.final = null; this.log = []; this.digest = false; this.meet = null; this.card = null;
+    this.practice = null;   // 実践で選んだ種目の id(遊んでいる間だけ。Flow.finish / afterBattle で結果にして消す)
     this.hatched = false; this.hatch = null;   // ふ化(44_hatch.js)。済んだか・素質 { star, score, up, bonus }
   },
   // ---- 友好度(ハート) ----
@@ -1172,21 +1235,51 @@ const GS = {
     return { rate, friend, per };
   },
   // 称号(育成の能力の偏り)
-  titleOf(st = this.st) {
-    const T = RECRUIT.TITLE, ks = ['pow', 'spd', 'tgh', 'def', 'bond'], v = ks.map(k => st[k] || 0), mx = Math.max(...v), mn = Math.min(...v);
-    if (mn >= T.ALL_MIN && mx - mn <= T.FLAT) return T.all;
-    if (mx < T.YOUNG) return T.young;
-    return T[ks[v.indexOf(mx)]];
+  titleOf(st = this.st, results) { return this.titleInfo(st, results).name; },
+  // 育てた方向: 'pow'…'bond' / 'pow+spd' などの組み合わせ / 'all' / 'young'
+  trainDir(st = this.st) {
+    const T = RECRUIT.TITLE2, core = ['pow', 'spd', 'tgh', 'def'], cv = core.map(k => st[k] || 0);
+    const cmx = Math.max(...cv), cmn = Math.min(...cv), bond = st.bond || 0;
+    if (bond > cmx && bond >= T.BOND_MIN) return 'bond';
+    if (cmx < T.YOUNG) return 'young';
+    if (cmn >= T.ALL_MIN && cmx - cmn <= T.FLAT) return 'all';
+    const ord = core.map((k, i) => [k, cv[i]]).sort((a, b) => b[1] - a[1]);
+    if (ord[1][1] >= ord[0][1] * T.COMBO) { const pair = [ord[0][0], ord[1][0]].sort((a, b) => core.indexOf(a) - core.indexOf(b)); return pair.join('+'); }
+    return ord[0][0];
+  },
+  // 称号のくわしい中身 { name, dir, res, special, rate:{hp,atk,def,agi}, traits:[{id,name,desc,from}] }
+  //   results = 競技会の成績(省略時は GS.meet の成績)。log = 育成の記録(省略時は GS.log)
+  titleInfo(st = this.st, results, log) {
+    const T = RECRUIT.TITLE2;
+    results = results || (this.meet && this.meet.results) || [];
+    log = log || this.log || [];
+    const p = {}; for (const r of results) p[r.event] = Math.max(1, r.place | 0 || 1);
+    const places = Object.values(p), n = places.length;
+    const R = { p, n, wins: places.filter(x => x === 1).length, battle: p.battle === 1, top3: n > 0 && places.every(x => x <= 3), worst: n ? Math.max(...places) : 9, best: n ? Math.min(...places) : 9 };
+    const dir = this.trainDir(st), D = T.DIR[dir] || T.DIR.all;
+    const res = n ? T.RES.find(x => x.when(R)) : T.RES[T.RES.length - 1];
+    const sp = T.SPECIAL.find(x => x.when(dir, R)) || null;
+    const rate = { hp: 0, atk: 0, def: 0, agi: 0 }, add = r => { for (const k in r || {}) rate[k] += r[k]; };
+    add(D.rate); add(res.rate); if (sp) add(sp.rate);
+    const traits = [];
+    if (D.trait) traits.push(Object.assign({ from: 'dir' }, D.trait));
+    if (sp && sp.trait) traits.push(Object.assign({ from: 'special' }, sp.trait));
+    const cnt = {}; for (const l of log) if (l && l.cmd) cnt[l.cmd] = (cnt[l.cmd] || 0) + 1;
+    for (const h of T.HOW) if (h.when(cnt)) traits.push(Object.assign({ from: 'how' }, h.trait));
+    for (const k in rate) rate[k] = Math.round(rate[k] * 1000) / 1000;
+    return { name: sp ? sp.name : D.pre + res.suf, dir, res: res.id, special: sp ? sp.id : null, rate, traits };
   },
   // 仲間入りカード(本編の能力に換算した結果)。results を渡すとその成績で計算する(省略時は GS.meet の成績)
   recruitCard(results) {
-    const sp = this.spec(), st = this.st, R = RECRUIT, mb = this.meetBonus(results);
-    const base = Object.assign({}, sp.base), trained = {}, final = {}, bonus = {}, mul = {};
+    const sp = this.spec(), st = this.st, R = RECRUIT, mb = this.meetBonus(results), ti = this.titleInfo(st, results);
+    const base = Object.assign({}, sp.base), trained = {}, final = {}, bonus = {}, mul = {}, titled = {};
     for (const k of ['hp', 'atk', 'def', 'agi']) {
       const from = R.FROM[k]; let sw = 0, sv = 0; for (const s in from) { sw += from[s]; sv += (st[s] || 0) * from[s]; }
       const tv = sw ? sv / sw : 0; mul[k] = lerp(R.TRAIN_MIN, R.TRAIN_MAX, clamp(tv / 100));
       trained[k] = Math.round(base[k] * mul[k]);
-      final[k] = Math.round(base[k] * mul[k] * (1 + mb.rate[k]));
+      // 競技会の上乗せ(meetBonus)のあとに、称号の上乗せ(titleInfo.rate)を掛ける
+      final[k] = Math.round(base[k] * mul[k] * (1 + mb.rate[k]) * (1 + (ti.rate[k] || 0)));
+      titled[k] = final[k] - Math.round(base[k] * mul[k] * (1 + mb.rate[k]));
       bonus[k] = final[k] - base[k];
     }
     const friendship = Math.round(clamp((st.bond || 0) + mb.friend, 0, 100));
@@ -1196,7 +1289,7 @@ const GS = {
       base, trained, bonus, final,
       mul: { hp: +mul.hp.toFixed(3), atk: +mul.atk.toFixed(3), def: +mul.def.toFixed(3), agi: +mul.agi.toFixed(3) },
       meetRate: { hp: +mb.rate.hp.toFixed(3), atk: +mb.rate.atk.toFixed(3), def: +mb.rate.def.toFixed(3), agi: +mb.rate.agi.toFixed(3) },
-      meet: mb.per, title: this.titleOf(st),
+      meet: mb.per, title: ti.name, titleInfo: ti, titleBonus: titled, traits: ti.traits,
     };
   },
   // 本編へ渡すデータの形(JSON にできる物)。いまは表示だけで、本編にはまだつながない
@@ -1207,6 +1300,7 @@ const GS = {
       params: { hp: c.final.hp, atk: c.final.atk, def: c.final.def, agi: c.final.agi },   // 本編の <dinoBase:HP,攻撃,防御,素早さ> と同じ並び
       dinoBase: [c.final.hp, c.final.atk, c.final.def, c.final.agi].join(','),
       friendship: c.friendship, hearts: c.hearts, title: c.title,
+      titleId: { dir: c.titleInfo.dir, res: c.titleInfo.res, special: c.titleInfo.special }, traits: c.traits.map(t => ({ id: t.id, name: t.name, desc: t.desc })),
       meet: c.meet.map(m => ({ event: m.event, place: m.place, score: Math.round(m.score * 100) / 100 })),
       train: { pow: Math.round(this.st.pow), spd: Math.round(this.st.spd), tgh: Math.round(this.st.tgh), def: Math.round(this.st.def), bond: Math.round(this.st.bond) },
     };
@@ -1229,6 +1323,16 @@ const GS = {
     else if (cmd === 'guard') { g.def = lerp(6, 15, sc) * m; g.tgh = lerp(2, 5, sc) * m; if (sc >= 0.6) g.bond = 3; }
     else if (cmd === 'bond') { g.bond = lerp(2, 18, sc); }   // 呼びかけで何もしないと +2(11-15「＋2 に下げる」)
     else if (cmd === 'rest') { g.tgh = 2; }
+    else if (String(cmd).startsWith('jissen')) {
+      // 実践: 'jissen:<種目>'。種目に効く能力へ、重みの合計が 1.3(走り込みなどの主 1 + 副 0.3 と同じ)になるようにならして配る
+      const ev = MEET_EVENTS.find(e => e.id === (String(cmd).split(':')[1] || this.practice));
+      if (ev) {
+        let sum = 0; for (const k in ev.stats) sum += ev.stats[k];
+        const kk = 1.3 / Math.max(1.3, sum);
+        for (const k in ev.stats) { const s = RPG2ST[k]; if (s) g[s] += lerp(6, 15, sc) * ev.stats[k] * kk * m; }
+        if (sc >= 0.6) g.bond = 3;
+      }
+    }
     for (const k in g) g[k] = Math.round(g[k]);
     return g;
   },
@@ -1237,14 +1341,16 @@ const GS = {
   applyResult(res) {
     const s = this.st, before = Object.assign({}, s), sc = clamp(res.score != null ? res.score : 0.6), fat = this.fatigue();
     const g = this.gainsOf(res.cmd, sc), st0 = this.stamina, md0 = this.mood;
+    const evId = String(res.cmd).startsWith('jissen') ? (String(res.cmd).split(':')[1] || this.practice) : null;
+    if (evId) res = Object.assign({}, res, { cmd: 'jissen' });   // 結果の画面では「実践」として扱う(種目は last.event)
     let dSt = -(CMDS[res.cmd] ? CMDS[res.cmd].cost : 0), dMd = 0;
-    if (res.cmd === 'run' || res.cmd === 'bite' || res.cmd === 'guard') { if (sc >= 0.9) dMd = 1; else if (sc < 0.3) dMd = -1; if (fat) dMd -= 1; }
+    if (res.cmd === 'run' || res.cmd === 'bite' || res.cmd === 'guard' || res.cmd === 'jissen') { if (sc >= 0.9) dMd = 1; else if (sc < 0.3) dMd = -1; if (fat) dMd -= 1; }
     else if (res.cmd === 'bond') dMd = sc >= 0.5 ? 1 : 0;
     else if (res.cmd === 'rest') dMd = 1;
     for (const k in g) s[k] = clamp(s[k] + g[k], 0, 100);
     this.stamina = clamp(this.stamina + dSt, 0, 100); this.mood = clamp(this.mood + dMd, 0, 4);
     const grade = res.grade || (sc >= 0.9 ? 'PERFECT' : sc >= 0.65 ? 'GREAT' : sc >= 0.35 ? 'GOOD' : 'BAD');
-    this.last = { cmd: res.cmd, score: sc, grade, gains: g, before, after: Object.assign({}, s), stamina: [st0, this.stamina], mood: [md0, this.mood], fatigue: fat, age: this.age, detail: res.detail || null };
+    this.last = { cmd: res.cmd, event: evId, place: res.place || null, score: sc, grade, gains: g, before, after: Object.assign({}, s), stamina: [st0, this.stamina], mood: [md0, this.mood], fatigue: fat, age: this.age, detail: res.detail || null };
     this.log.push(this.last); this.result = null;
     return this.last;
   },
@@ -1314,8 +1420,24 @@ const Flow = {
     if (Scenes.busy || !CMDS[cmd]) return false;
     GS.cmd = cmd; return Scenes.go(CMDS[cmd].scene, {}, { type: 'slash', dur: AD(0.75) });
   },
+  // 実践: 種目を選んだ(41_jissen.js)。競技会と同じ形(sp.meet)で遊び、終われば finish / afterBattle がここの印を見て育成の結果にする
+  practice(evId) {
+    if (Scenes.busy) return false;
+    const p = PRACTICE.find(e => e.id === evId); if (!p) return false;
+    GS.practice = evId;
+    const ok = Scenes.go(p.scene, { meet: true, event: evId, practice: true }, { type: evId === 'battle' ? 'flash' : 'slash', dur: AD(0.75) });
+    if (ok === false) GS.practice = null;
+    return ok;
+  },
   finish(res) {                                                                           // ミニゲーム・イベントが終わった(res は applyResult に渡す形)
     if (Scenes.busy) return false;
+    if (GS.practice) {   // 実践の種目が終わった → 育成の結果へ(種目に効く能力が伸びる)
+      const ev = GS.practice; res = res || {};
+      GS.result = { cmd: 'jissen:' + ev, score: res.score, grade: res.grade, place: res.place, detail: res.detail || null };
+      const ok = Scenes.go('grow', {}, { type: 'slash', dur: AD(0.75) });
+      if (ok !== false) GS.practice = null;
+      return ok;
+    }
     // 競技会の種目の最中に、まだ競技会を知らない場面が finish を呼んだときは、競技の結果として受け取る(育成の伸びにはしない)
     const ev = GS.meetEvent();
     //   r3: 場面が決めた順位(res.place・力比べは画面に出した順位)をそのまま渡す。渡さないと GS.bitePlace の別の相手と比べ直して、画面の順位と食い違っていた
@@ -1374,6 +1496,10 @@ const Flow = {
   },
   afterBattle(final) {                                                                    // final = { win, time, hpRate, special, enemyHpRate(相手の体力の残り 0..1) }
     if (Scenes.busy) return false;
+    if (GS.practice === 'battle') {   // 実践の模擬戦: 競技会と同じ成績の付け方で、育成の結果へ
+      const win = !!(final && final.win), hr = final ? (final.hpRate || 0) : 0;
+      return this.finish({ score: clamp(win ? 0.6 + 0.4 * hr : 0.3 * hr), grade: win ? (hr >= 0.5 ? 'PERFECT' : 'GREAT') : 'BAD', place: win ? 1 : GS.battleLosePlace(final ? (final.enemyHpRate != null ? final.enemyHpRate : final.foeHpRate) : null), detail: final });
+    }
     const ev = GS.meetEvent();
     if (ev && ev.id === 'battle' && GS.meet._wait) {
       const win = !!(final && final.win), er = final ? (final.enemyHpRate != null ? final.enemyHpRate : final.foeHpRate) : null;
@@ -1485,7 +1611,7 @@ const SPECIES_ORDER = ["giganotosaurus", "mosasaurus", "titanosaurus", "quetzalc
 const UI = (() => {
   const U = PAL.ui, R = PAL.rex, T = PAL.tri;
   const STAT_KEYS = ['pow', 'spd', 'tgh', 'def', 'bond'], STAT_RH = 42, STAT_TOP = 32;   // 能力の板: 攻撃・素早さ・体力・防御・友好度の5行
-  const CMD_COL = { run: U.spd, bite: U.pow, guard: U.def || '#7f9cff', bond: U.bond, rest: U.purple };
+  const CMD_COL = { run: U.spd, bite: U.pow, guard: U.def || '#7f9cff', bond: U.bond, rest: U.purple, jissen: '#ff8a1f', pr_race: U.spd, pr_bite: U.pow, pr_push: U.def || '#7f9cff', pr_tail: '#2ec4c4', pr_battle: '#ff8a1f' };   // pr_* = 実践の種目の札(41_jissen.js)
   const MOOD_COL = ['#6a4bd6', '#2f74ff', '#22b968', '#ff8a1f', '#ff3b4e'];
   const STAM_COL = '#ffc21a', STAM_COL2 = '#ff8a1f';
   const SHADE = '#1c1238';
@@ -2356,8 +2482,10 @@ const UI = (() => {
     const cost = cmd.cost || 0, rx = x + w - 16 - sk * 0.3;
     const cc = cost > 0 ? (o.warn ? U.red : '#ff6a3d') : U.green;
     icon(ctx, 'stamina', rx - 70, y + h * 0.5, 22);
-    number(ctx, -cost, rx, y + h * 0.5 + 12, { size: 30, align: 'right', sign: true, fill: dis ? '#c9c9d4' : cc });
-    otext(ctx, 'スタミナ', rx, y + h * 0.5 - 20, { size: 11, fill: ink, align: 'right' });
+    // 低い札(実践を足して6枚にした育成画面など)では、小さな「スタミナ」の字が上の札の縁にかからないよう、札の内側へ下げる
+    const lowC = h < 54;
+    number(ctx, -cost, rx, y + h * 0.5 + (lowC ? 13 : 12), { size: lowC ? 26 : 30, align: 'right', sign: true, fill: dis ? '#c9c9d4' : cc });
+    otext(ctx, 'スタミナ', rx, lowC ? y + 12 : y + h * 0.5 - 20, { size: lowC ? 10 : 11, fill: ink, align: 'right' });
     if (dis) { ctx.save(); ctx.clip(path); ctx.fillStyle = Tone.lines('rgba(60,56,90,0.22)', 8, 2); ctx.fill(path); ctx.restore(); }
     };
     if (hot > 0 || o.nocache) body(ctx, t);
@@ -6620,12 +6748,14 @@ const Snd = (() => {
     guard: { text: '突進を受け止める\n足腰と、粘り強さ。\n守りの要です。', expr: 'serious', pose: 'guts' },
     bond: { text: '懐いた子ほど、\n仲間になってから\n力を出せます。', expr: 'joy', pose: 'heart' },
     rest: { text: '休むのも\n仕事のうち、\nです。', expr: 'normal', pose: 'think' },
+    jissen: { text: '競技会と\n同じ種目で、\n腕だめしです。', expr: 'smile', pose: 'point' },
   };
   const TIRED = { text: '…疲れが\n見えます。\n休ませたほうが\nよさそうです。', expr: 'worry', pose: 'think' };
   const OK_LINE = { text: '了解です！', expr: 'smile', pose: 'cheer' };
   const CONFIRM = { text: '疲れています。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };
-  const CW = 380, CH = 57, CSK = 12;
-  const cardX = i => 872 - i * 10, cardY = i => 358 + i * 62;
+  // 12-17 「実践」を足して6枚。高さ 57→48・間 62→51 にして、下の操作の案内の帯に重ならないようにした
+  const CW = 380, CH = 47, CSK = 11;
+  const cardX = i => 872 - i * 9, cardY = i => 354 + i * 50;
   const IN = 0.7;   // 出現の長さ
   const SP_X = 868, SP_Y = 100, SP_W = 388;   // 能力の板 5 行(下端 y = SP_Y + 250 がカードの上端 358 より上に来るように)
 
@@ -6675,11 +6805,11 @@ const Snd = (() => {
     if (i === P.sel || i < 0) return;
     P.sel = i; P.selT = 0; P.warnId = null; if (!quiet) snd('ui_move');
     const id = CMD_ORDER[i];
-    if ((id === 'run' || id === 'bite' || id === 'guard') && GS.fatigue()) say(TIRED, true); else say(HOVER[id], true);
+    if ((id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && GS.fatigue()) say(TIRED, true); else say(HOVER[id], true);
   }
   // 疲労中の走り込み・咬合トレは、1回目は確かめの一拍(揺れ・お姉さんの一言)、同じカードをもう一度押すと決定
   const DEC_LOCK = 0.6;
-  const isRisky = id => (id === 'run' || id === 'bite' || id === 'guard') && GS.fatigue();
+  const isRisky = id => (id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && GS.fatigue();
   function tryDecide(i) {
     const id = CMD_ORDER[i];
     if (isRisky(id) && P.warnId !== id && !Input.auto) {   // 自動プレイは止めない(そもそも疲労なら休養を選ぶ)
@@ -6704,6 +6834,7 @@ const Snd = (() => {
     if (id === 'run') { P.hero.play('walk', { restart: true, speed: 1.6 }); snd('stomp'); if (a) { FX.dust(a.footF.x, a.footF.y, 7, { dir: -1, size: 18 }); FX.dust(a.footB.x, a.footB.y, 5, { dir: -1, size: 14 }); } }
     else if (id === 'bite') { P.hero.play('roar', { restart: true, t: 0.55, speed: 1.4 }); snd('roar'); if (a) FX.sfx('ガウッ!!', a.mouth.x + 70, a.mouth.y - 50, { size: 64, rot: -0.15, life: 0.7 }); }
     else if (id === 'guard') { P.hero.play('brace', { restart: true }); snd('guard'); if (a) { FX.dust(a.footF.x, a.footF.y, 7, { dir: -1, size: 18 }); FX.sfx('ガシッ!!', a.mouth.x + 70, a.mouth.y - 50, { size: 64, rot: -0.15, life: 0.7 }); } }
+    else if (id === 'jissen') { P.hero.play('roar', { restart: true, t: 0.4, speed: 1.3 }); snd('roar'); if (a) FX.sfx('いくぞ!!', a.mouth.x + 70, a.mouth.y - 50, { size: 58, rot: -0.12, life: 0.7 }); }
     else if (id === 'bond') { P.hero.play((!Rex.isMain && Img.has('sd_ouga/frolic')) ? 'frolic' : 'happy', { restart: true }); if (a) FX.sparkle(a.head.x, a.head.y - 30, 8, { spread: 50 }); }
     else { P.hero.play('roar', { restart: true, t: 0.45, speed: 0.6 }); if (a) FX.sfx('ふわぁ…', a.mouth.x + 70, a.mouth.y - 40, { size: 40, rot: -0.1, life: 0.9, fill: '#fff', shake: 0 }); }
   }
@@ -6842,7 +6973,7 @@ const Snd = (() => {
       // ---- 右上: 能力 ----
       const sk = Ease.outBack(inK(1));
       if (sk > 0) {
-        const id = P.sel >= 0 ? CMD_ORDER[P.sel] : null, deltas = id && !P.decided ? GS.gainsOf(id, 0.75) : null;
+        const id = P.sel >= 0 ? CMD_ORDER[P.sel] : null, deltas = id && id !== 'jissen' && !P.decided ? GS.gainsOf(id, 0.75) : null;   // 実践の伸びは種目しだい(種目を選ぶ画面で見せる)
         ctx.save(); ctx.translate(460 * (1 - sk), 0);
         UI.statPanel(ctx, SP_X, SP_Y, SP_W, GS.st, { deltas: null, t });
         if (deltas) drawDeltaTags(ctx, deltas, t);
@@ -6851,13 +6982,13 @@ const Snd = (() => {
       // ---- 右下: 命令カード ----
       for (let i = 0; i < CMD_ORDER.length; i++) {
         const ck = Ease.outBack(inK(i + 2)); if (ck <= 0) continue;
-        const id = CMD_ORDER[i], c = CMDS[id], warn = (id === 'run' || id === 'bite' || id === 'guard') && GS.stamina < 25;
+        const id = CMD_ORDER[i], c = CMDS[id], warn = (id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && GS.stamina < 25;
         const isDec = P.decided && i === P.sel, bounce = isDec ? Math.sin(Math.min(1, P.decT / 0.3) * Math.PI) : 0;
         const isWarn = !P.decided && P.warnId === id, wsh = isWarn ? Math.sin(P.warnT * 55) * 9 * Math.max(0, 1 - P.warnT / 0.35) : 0;
         ctx.save(); ctx.translate(460 * (1 - ck) + wsh, -bounce * 10);
         if (isDec) { const c0 = cardCenter(i); ctx.translate(c0.x, c0.y); ctx.scale(1 + bounce * 0.06, 1 + bounce * 0.06); ctx.translate(-c0.x, -c0.y); }
         if (P.decided && !isDec) ctx.globalAlpha = 1 - 0.45 * clamp(P.decT / 0.2);
-        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, c, { hot: P.hot[i], down: isDec && P.decT < 0.08, t, key: i + 1, warn, gains: P.hot[i] > 0.5 ? GS.gainsOf(id, 0.75) : null });
+        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, c, { hot: P.hot[i], down: isDec && P.decT < 0.08, t, key: i + 1, warn, gains: P.hot[i] > 0.5 && id !== 'jissen' ? GS.gainsOf(id, 0.75) : null });
         if (isDec && P.decT < 0.3) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 * (1 - P.decT / 0.3); ctx.fillStyle = '#fff6c0'; ctx.fill(polyPath([[cardX(i) + CSK, cardY(i)], [cardX(i) + CW + CSK, cardY(i)], [cardX(i) + CW, cardY(i) + CH], [cardX(i), cardY(i) + CH]], true)); }
         ctx.restore();
         // 疲労の確かめ中: カードの左の外に「もう一度押すと決定」の札
@@ -6876,6 +7007,110 @@ const Snd = (() => {
   });
 })();
 
+/* ===== 41_jissen.js ===== */
+'use strict';
+/* =====================================================================
+ * 41_jissen.js — 場面 jissen(実践の種目を選ぶ)
+ *   12-17 「トレーニングメニューに実践を入れて。レースとかほかのやつも入れれるようにしてほしい」「育成の1回分にする」
+ *   育成画面で「実践」を選ぶとここへ来る。競技会の種目(PRACTICE・01_engine.js)から1つ選ぶと、競技会と同じ形(相手つき・順位)で遊び、
+ *   終われば成長の発表へ(種目に効く能力が伸びる。GS.gainsOf('jissen:<種目>'))。「もどる」なら回数を使わずに育成画面へ戻る。
+ *   選び方は育成画面と同じ: マウスを乗せて選ぶ・クリックで決定 / W・S で選ぶ・Space で決定 / 指は1回目で選び、同じ札の2回目で決定
+ * ===================================================================== */
+(() => {
+  const J = {};
+  const CX = 640, CW = 560, CH = 70, CSK = 14;
+  const cardX = i => CX - 6 * i, cardY = i => 138 + i * 84;
+  const BACK = { x: 60, y: 540, w: 230, h: 56 };
+  const snd = (n, o) => { try { Snd.sfx(n, o); } catch (e) { } };
+  // 効く能力の書き方(重み 1 以上 = ▲▲、それ未満 = ▲)
+  const subOf = ev => { const m = MEET_EVENTS.find(e => e.id === ev.id); if (!m) return ''; const out = []; for (const k of ['atk', 'agi', 'hp', 'def']) { const w = m.stats[k]; if (!w) continue; out.push(STAT[RPG2ST[k]].name + (w >= 1 ? '▲▲' : '▲')); } return out.join('　'); };
+  const cardOf = ev => ({ id: 'pr_' + ev.id, name: ev.name, sub: subOf(ev), cost: CMDS.jissen.cost, icon: ev.icon });
+  const N = () => PRACTICE.length;
+  function hovered() {
+    for (let i = 0; i < N(); i++) if (UI.hit(cardX(i), cardY(i), CW, CH, CSK)) return i;
+    if (Input.inRect(BACK.x, BACK.y, BACK.w, BACK.h)) return N();
+    return -1;
+  }
+  function setSel(i, quiet) { if (i === J.sel || i < 0) return; J.sel = i; if (!quiet) snd('ui_move'); }
+  function decide(i) {
+    if (J.decided) return;
+    J.decided = true; J.decT = 0; J.sel = i; J.go = false;
+    if (i >= N()) { snd('ui_back'); return; }
+    snd('ui_ok'); FX.flash('#fff', 0.1, 0.3); FX.shake(5, 0.2);
+    FX.sfx('勝負!!', cardX(i) - 96, cardY(i) + CH / 2, { size: 54, rot: -0.12, fill: [U.yellow, '#ff9a3c'], life: 0.7 });
+  }
+
+  Scenes.add('jissen', {
+    useCursor: true,
+    enter() {
+      J.t = 0; J.sel = -1; J.decided = false; J.decT = 0; J.go = false; J.aiT = 0;
+      J.hot = PRACTICE.map(() => 0).concat([0]);
+      Engine.hints = [{ keys: ['W', 'S'], label: 'えらぶ' }, { keys: ['Space', 'Enter'], mouse: 'L', label: '決定', tlabel: 'タップでえらぶ・もう1回で決定' }, { keys: ['Esc'], label: 'もどる', tlabel: '「もどる」で育成画面へ' }];
+    },
+    ai(dt) {   // 自動プレイ: いちばん上(レース)を選ぶ
+      if (J.decided) return;
+      J.aiT += dt; const c = { x: cardX(0) + CW * 0.6, y: cardY(0) + CH * 0.5 };
+      Input.vmove(lerp(Input.mx, c.x, Math.min(1, dt * 4)), lerp(Input.my, c.y, Math.min(1, dt * 4)));
+      if (J.aiT > 1.2 && !J.aiClicked) { J.aiClicked = true; Input.vclick(c.x, c.y); }
+    },
+    update(dt) {
+      J.t += dt;
+      if (!J.decided) {
+        const h = J.t > 0.35 ? hovered() : -1, prev = J.sel;
+        if (h >= 0 && (Input.mx !== J.lmx || Input.my !== J.lmy || J.sel < 0) && !(TOUCH.on && !Input.auto)) setSel(h, Input.auto);
+        J.lmx = Input.mx; J.lmy = Input.my;
+        if (Input.hit('w') || Input.hit('up')) setSel(J.sel < 0 ? 0 : (J.sel + N()) % (N() + 1));
+        if (Input.hit('s') || Input.hit('down')) setSel(J.sel < 0 ? 0 : (J.sel + 1) % (N() + 1));
+        if (Input.hit('esc')) decide(N());
+        if (J.t > 0.5) {
+          const ok = Input.hit('space') || Input.hit('enter');
+          if (Input.mp && h >= 0) { if (TOUCH.on && !Input.auto && prev !== h) setSel(h); else decide(h); }
+          else if (ok && J.sel >= 0) decide(J.sel);
+          else if (ok) setSel(0);
+        }
+      } else {
+        J.decT += dt;
+        if (!J.go && J.decT >= (J.sel >= N() ? 0.15 : 0.45)) {
+          J.go = true;
+          const r = J.sel >= N() ? Scenes.go('plan', {}, { type: 'koma', dur: AD(0.6) }) : Flow.practice(PRACTICE[J.sel].id);
+          if (r === false) J.go = false;
+        }
+      }
+      for (let i = 0; i <= N(); i++) J.hot[i] += ((i === J.sel ? 1 : 0) - J.hot[i]) * Math.min(1, dt * 16);
+    },
+    draw(ctx) {
+      const t = J.t, inK = i => Ease.outBack(clamp((t - i * 0.05) / 0.5));
+      if (typeof BgRanch !== 'undefined') BgRanch.draw(ctx, { t, tod: 'noon' }); else { ctx.fillStyle = '#8fd0ff'; ctx.fillRect(0, 0, W, H); }
+      ctx.fillStyle = rgba('#120e22', 0.55); ctx.fillRect(0, 0, W, H);
+      // 見出し
+      const hk = inK(0);
+      ctx.save(); ctx.translate(-400 * (1 - hk), 0);
+      UI.ribbon(ctx, '実践　競技会の種目で鍛える', 40, 64, { size: 34, fill: '#ff8a1f', tail: false });
+      otext(ctx, '相手と競って、順位がいいほど よく伸びます', 52, 128, { size: 20, fill: '#fff', stroke: INK, lw: 5 });
+      ctx.restore();
+      // 左: 能力(選んだ種目の伸びの見込み)
+      const sk = inK(1);
+      ctx.save(); ctx.translate(-460 * (1 - sk), 0);
+      UI.statPanel(ctx, 40, 172, 388, GS.st, { t });   // 伸びの見込みは右の札に出す
+      otext(ctx, 'スタミナ ' + Math.round(GS.stamina) + ' / 100', 52, 466, { size: 22, fill: GS.stamina < 30 ? '#ff9a8a' : '#fff', stroke: INK, lw: 5 });
+      if (GS.fatigue && GS.fatigue()) otext(ctx, '疲れています。伸びが落ちます', 52, 498, { size: 20, fill: '#ffd23a', stroke: INK, lw: 5 });      ctx.restore();
+      // 右: 種目の札
+      for (let i = 0; i < N(); i++) {
+        const ck = inK(i + 2); if (ck <= 0) continue;
+        const ev = PRACTICE[i], isDec = J.decided && J.sel === i;
+        ctx.save(); ctx.translate(500 * (1 - ck), isDec ? -Math.sin(Math.min(1, J.decT / 0.3) * Math.PI) * 10 : 0);
+        if (J.decided && !isDec) ctx.globalAlpha = 1 - 0.45 * clamp(J.decT / 0.2);
+        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, cardOf(ev), { hot: J.hot[i], down: isDec && J.decT < 0.08, t, key: i + 1, warn: GS.stamina < 25, gains: J.hot[i] > 0.5 ? GS.gainsOf('jissen:' + ev.id, 0.75) : null });
+        ctx.restore();
+      }
+      // もどる
+      const bk = inK(N() + 2);
+      if (bk > 0) { ctx.save(); ctx.translate(300 * (1 - bk), 0); UI.button(ctx, BACK.x, BACK.y, BACK.w, BACK.h, 'もどる', { hot: J.hot[N()], color: '#c9c6d6', size: 26 }); ctx.restore(); }
+      otext(ctx, '回数は使いません', BACK.x + BACK.w / 2, BACK.y + BACK.h + 24, { size: 16, fill: '#fff', stroke: INK, lw: 4, align: 'center', alpha: bk });
+    },
+  });
+})();
+
 /* ===== 42_grow.js ===== */
 'use strict';
 /* =====================================================================
@@ -6890,10 +7125,10 @@ const Snd = (() => {
   const C = { red: U.red || '#e8344a', yellow: U.yellow || '#ffd23c', navy: U.navy || '#1d2a5c', cyan: U.cyan || '#2ec4e6', orange: U.orange || '#ff8a2c' };
   const KEYS = ['pow', 'spd', 'tgh', 'def', 'bond'];
   const cmdName = id => (typeof CMDS !== 'undefined' && CMDS[id] && CMDS[id].name) || ({ run: '走り込み', bite: RexAtk.short, guard: '受け止め', bond: 'ふれあい', rest: '休養' })[id] || '';
-  const TITLE = { run: () => cmdName('run') + ' の結果', bite: () => cmdName('bite') + ' の結果', guard: () => cmdName('guard') + ' の結果', bond: () => cmdName('bond'), rest: () => cmdName('rest') };
+  const TITLE = { run: () => cmdName('run') + ' の結果', bite: () => cmdName('bite') + ' の結果', guard: () => cmdName('guard') + ' の結果', bond: () => cmdName('bond'), rest: () => cmdName('rest'), jissen: () => '実践（' + (((typeof PRACTICE !== 'undefined' && GS.last && PRACTICE.find(p => p.id === GS.last.event)) || {}).name || '') + '）の結果' };
   const dinoName = () => { try { if (typeof GS.dinoName === 'function') return GS.dinoName() || 'ティラノサウルス'; } catch (e) { } return 'ティラノサウルス'; };
   const isLastYear = () => GS.turn >= (GS.maxTurn || 6);
-  const HEAD_COL = { run: C.cyan, bite: C.red, guard: '#5b7bff', bond: '#ff5fa8', rest: '#6b7bd6' };
+  const HEAD_COL = { run: C.cyan, bite: C.red, guard: '#5b7bff', bond: '#ff5fa8', rest: '#6b7bd6', jissen: '#ff8a1f' };
   const fmtMass = kg => kg >= 1000 ? (kg / 1000).toFixed(1) + 't' : Math.round(kg) + 'kg';
   const sfx = (n, o) => { try { Snd.sfx(n, o); } catch (e) { } };
   const rexH = len => len * 0.475;      // 絵の高さ ÷ 全長(仮の絵の比率。目安)
@@ -6958,7 +7193,7 @@ const Snd = (() => {
       const age0 = GS.age;
       const r = GS.applyResult(res);
       S.r = r; S.cmd = r.cmd; S.t = 0; S.ev = []; S.adv = null; S.left = false; S.age0 = age0;
-      S.graded = r.cmd === 'run' || r.cmd === 'bite' || r.cmd === 'guard';
+      S.graded = r.cmd === 'run' || r.cmd === 'bite' || r.cmd === 'guard' || r.cmd === 'jissen';
       S.g0 = GS.growth(age0); S.len0 = GS.lenM(age0);
       S.line = lineOf(r.cmd, r.grade);
       S.ty = new Typer([{ who: 'お姉さん', text: S.line.text }], { cps: 26, wait: 9 });
@@ -7403,7 +7638,10 @@ const Snd = (() => {
 
   function topGain(r) { let bk = null, bv = 0; for (const k of KEYS) if ((r.gains[k] || 0) > bv) { bv = r.gains[k]; bk = k; } return bk ? STAT[bk].name + ' +' + bv : 'スタミナ回復'; }
 
+  // 実践は、遊んだ種目に近い練習の絵で見せる(レース・しっぽ跳び＝走り込み、力比べ・模擬戦＝咬合トレ、押し出し＝受け止め)
+  const asCmd = r => r && r.cmd === 'jissen' ? Object.assign({}, r, { cmd: ({ race: 'run', tail: 'run', bite: 'bite', push: 'guard', battle: 'bite' })[r.event] || 'run' }) : r;
   function drawPanel(ctx, r, b, lt, i) {
+    r = asCmd(r);
     const age = r.age, g = GS.growth(age), len = GS.lenM(age) * DPPM, hh = rexH(len), t = lt + 0.5;
     if (r.cmd === 'bite') {
       const gr = ctx.createRadialGradient(b.cx, b.cy, 20, b.cx, b.cy, b.w * 0.8); gr.addColorStop(0, '#ffe3b0'); gr.addColorStop(1, '#e8344a');
@@ -7479,6 +7717,7 @@ const Snd = (() => {
 
   const narrow0 = b => b.w < 500;
   function drawPanelSfx(ctx, r, b, lt, i) {
+    r = asCmd(r);
     const k = Ease.outBack(clamp((lt - 0.12) / 0.3)); if (k <= 0) return;
     ctx.save(); ctx.translate(0, 0);
     const jit = Math.sin(lt * 40) * 2 * Math.max(0, 1 - lt);
@@ -8454,7 +8693,7 @@ const Snd = (() => {
       for (const [k] of ROWS) b2[k] = bonus[k] != null ? bonus[k] : (c.final[k] || 0) - (c.base[k] || 0);
       const fr = c.friendship != null ? c.friendship : (c.hearts || 0) * 10;
       const trained = c.trained && ROWS.every(([k]) => c.trained[k] != null) ? c.trained : null;   // 育成後(無いときは逆算しない)
-      return { name: c.name || dinoJp(), hearts: clamp(Math.round((c.hearts != null ? c.hearts : fr / 10) * 2) / 2, 0, 10), friendship: fr, base: c.base, trained, bonus: b2, final: c.final, meet, title: c.title || fallbackTitle(), real: true };
+      return { name: c.name || dinoJp(), hearts: clamp(Math.round((c.hearts != null ? c.hearts : fr / 10) * 2) / 2, 0, 10), friendship: fr, base: c.base, trained, bonus: b2, final: c.final, meet, title: c.title || fallbackTitle(), traits: c.traits || [], real: true };
     }
     const sp = (typeof SPECIES !== 'undefined' && SPECIES[GS.species || 'tyrannosaurus']) || null;
     const base = (sp && sp.base) || FALLBACK_BASE, s = GS.st, k = v => clamp((v || 0) / 100);
@@ -8616,7 +8855,7 @@ const Snd = (() => {
     }
     // ---- 本編の能力: もとの値(種の基本) → 育成で(＋) → 競技会で(＋) → 仲間入り(成績発表 58_meet.js と同じ列名) ----
     //   trained(育成後)が無いときは、逆算せずに もとの値 → 仲間入り だけ
-    const ry0 = CY + 150, RH = 46, hasT = !!c.trained, colB = CX + 206, colT = CX + 304, colM = CX + 400, colF = CX + 548;
+    const ry0 = CY + 146, RH = 40, hasT = !!c.trained, colB = CX + 206, colT = CX + 304, colM = CX + 400, colF = CX + 548;
     const hd = { size: 15, fill: rgba(INK, 0.7), align: 'right' };
     otext(ctx, 'もとの値', colB, ry0 - 16, hd);
     if (hasT) { otext(ctx, '育成で', colT, ry0 - 16, hd); otext(ctx, '競技会で', colM, ry0 - 16, hd); }
@@ -8626,7 +8865,7 @@ const Snd = (() => {
       const key = ROWS[i][0], label = (typeof RPG_STAT !== 'undefined' && RPG_STAT[key]) || ROWS[i][1], r0 = T_ROW + i * ROW_DT, u = t - r0, y = ry0 + i * RH + 18;
       const ka = clamp(u / 0.2), kb = clamp((u - 0.12) / 0.2), kc = clamp((u - 0.2) / 0.2), kf = clamp((u - 0.28) / 0.3);
       ctx.save(); ctx.globalAlpha *= Math.min(1, ka * 3); ctx.translate((1 - Ease.outBack(ka)) * 30, 0);
-      if (i % 2 === 0) { ctx.fillStyle = rgba(INK, 0.06); ctx.fillRect(CX + 22, y - 32, CW - 50, RH - 2); }
+      if (i % 2 === 0) { ctx.fillStyle = rgba(INK, 0.06); ctx.fillRect(CX + 22, y - 29, CW - 50, RH - 2); }
       otext(ctx, label, CX + 36, y, { size: 24, fill: INK });
       const bv = c.base[key] || 0, pv = c.bonus[key] || 0, fv = c.final[key] != null ? c.final[key] : bv + pv;
       UI.number(ctx, Math.round(bv * Ease.outCubic(ka)), colB, y + 2, { size: 26, fill: '#fff', align: 'right' });
@@ -8642,7 +8881,7 @@ const Snd = (() => {
       ctx.restore();
     }
     // ---- 競技会の成績 ----
-    const my = ry0 + 4 * RH + (meetRows(c) > 1 ? 10 : 22);
+    const my = ry0 + 4 * RH + (meetRows(c) > 1 ? 8 : 20);
     if (E.meetOn) {
       const mk = Ease.outCubic(clamp((t - T_MEET) / 0.3));
       ctx.save(); ctx.globalAlpha *= mk;
@@ -8667,11 +8906,27 @@ const Snd = (() => {
     }
     // ---- 称号 ----
     if (E.titleOn) {
-      const k = clamp((t - T_TITLE) / 0.35), s = Ease.pop(k), ty = my + (meetRows(c) > 1 ? MEET_ROW + 50 : 62);
+      const k = clamp((t - T_TITLE) / 0.35), s = Ease.pop(k), ty = my + (meetRows(c) > 1 ? MEET_ROW + 42 : 54);
       ctx.save(); ctx.translate(CX + 32, ty); ctx.scale(s, s);
       UI.ribbon(ctx, '称号', 0, -22, { size: 18, fill: INK, skew: 8 });
-      otext(ctx, c.title, 92, 6, { size: 36, fill: ['#fff3a0', '#ffb800'], stroke: INK, lw: 8, maxW: CW - 150 });
+      otext(ctx, c.title, 92, 6, { size: 34, fill: ['#fff3a0', '#ffb800'], stroke: INK, lw: 8, maxW: CW - 150 });
       ctx.restore();
+      // 12-17 特性(称号・育て方で付く。本編ではパッシブのステートにつなぐ想定)。名前の札を称号の下に1列で並べる
+      const tr = c.traits || [];
+      if (tr.length) {
+        const k2 = clamp((t - T_TITLE - 0.3) / 0.3), y2 = ty + 30;
+        ctx.save(); ctx.globalAlpha *= k2;
+        otext(ctx, '特性', CX + 32, y2 + 7, { size: 17, fill: INK });
+        let x = CX + 84; const fs = tr.length > 3 ? 15 : 17;
+        for (const it of tr) {
+          const w = textW(ctx, it.name, fs) + 22; if (x + w > CX + CW - 26) break;
+          const col = it.from === 'special' ? PAL.ui.yellow : it.from === 'how' ? '#cfe8ff' : '#ffffff';
+          UI.panel(ctx, x, y2 - 11, w, 25, { skew: 6, fill: col, lw: 2.5, shadow: rgba(INK, 0.45), sd: [2, 2] });
+          otext(ctx, it.name, x + w / 2, y2 + 7, { size: fs, fill: INK, align: 'center' });
+          x += w + 8;
+        }
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -9099,7 +9354,7 @@ const Snd = (() => {
           else {
             let sent = false;
             if (S.meet && typeof Flow.meetNext === 'function') { try { sent = Flow.meetNext({ event: S.endure ? 'endure' : 'race', place: S.res.place, score: S.res.score, detail: S.res.detail }) !== false; } catch (e) { console.error(e); } }
-            if (!sent) ret = Flow.finish({ cmd: 'run', score: S.res.score, grade: S.res.grade, detail: S.res.detail });
+            if (!sent) ret = Flow.finish({ cmd: 'run', score: S.res.score, grade: S.res.grade, place: S.res.place, detail: S.res.detail });
           }
           if (ret === false) S.finished = false;
         }
