@@ -11311,6 +11311,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     const rest = alive().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
     rest.forEach((o, i) => { o.place = i + 1; });
     S.state = 'final'; S.st = 0; S.endT = S.t;   // 12-04 結果の間は残り時間を止める
+    Engine.hints = [{ mouse: 'L', label: '次へ' }];   // 12-16 結果の間はスマホの十字・突進ボタンを消す
     const me = S.L[0]; S.place = me.place;
     S.score = [1, 0.75, 0.5, 0.3][S.place - 1] || 0.2; S.grade = ['PERFECT', 'GREAT', 'GOOD', 'BAD'][S.place - 1] || 'BAD';
     snd(S.grade.toLowerCase()); if (S.place === 1) { snd('cheer'); FX.flash('#fff', 0.15, 0.6); }
@@ -12035,6 +12036,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     const rest = alive().sort((a, b) => ((a.hpMax - a.hp) - (b.hpMax - b.hp)) ||((b.me ? 1 : 0) - (a.me ? 1 : 0)) || (a.i - b.i));
     rest.forEach((o, i) => { o.place = i + 1; });
     S.state = 'final'; S.st = 0; S.endT = S.t;   // 12-04 結果の間は残り時間を止める
+    Engine.hints = [{ mouse: 'L', label: '次へ' }];   // 12-16 結果の間はスマホの「跳ぶ」ボタンを消す
     if (S.tail.phase === 'warn') S.tail.phase = 'wait';
     const me = S.L[0]; S.place = me.place;
     S.score = [1, 0.75, 0.5, 0.3][S.place - 1] || 0.2;
@@ -12069,7 +12071,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
       S.myOut = null;
       // 1回目は右の画面外から左(-1)へ
       S.tail = { id: 0, phase: 'wait', dir: -1, isDouble: false, warnDur: WARN_T, t: FIRST_WAIT, spd: SPD0, rate: SPD0 / SP_V, take: 1, m: spMeta(1), flip: 1, f: 0, f0: 0, f1: 0, seg: 0, tipX: 0, checked: {}, dustT: 0 };
-      try { if (new URLSearchParams(location.search).has('debug')) window.__TAIL = S; } catch (e) { }
+      try { if (new URLSearchParams(location.search).has('debug')) { window.__TAIL = S; window.__tailEta = tailEta; } } catch (e) { }   // 確かめ用(指だけで遊ぶ道具が跳ぶ時を知る)
       window.__tailS = S;   // 点検用
       Engine.hints = [{ keys: ['Space'], label: '跳ぶ' }, { keys: ['W', '↑'], label: '跳ぶ' }];
       try { Snd.bgm(S.meet ? 'battle' : 'train'); } catch (e) { }
@@ -12897,6 +12899,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
   // ---------------- 決着 ----------------
   function startFinish(bySpecial) {
     const f = S.foe;
+    Engine.hints = [{ mouse: 'L', label: 'すすむ' }];   // 12-16 決着の間はスマホの十字・必殺技ボタンを消す
     S.phase = 'finish'; S.pt = 0; S.fin = { t: 0, bySp: !!bySpecial, special: bySpecial || S.special, roar: false, win: false, banner: false, kx: S.cam.x - 700, kpose: 'run', gone: false, real0: Engine.real };
     if (f.st !== 'down') { setF('down'); f.act.play('down', { restart: true }); }
     if (!bySpecial) { Engine.hitStop(0.2); FX.flash('#fff', 0.2, 0.9); FX.shake(18, 0.5); snd('ko'); }
