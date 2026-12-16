@@ -6574,10 +6574,10 @@ const Snd = (() => {
   const KP_ALT = { clipboard: 'stand', carry: 'stand', heart: 'wave' };
   const kpose = p => (KP_ALT[p] && !Img.has('sd_kanna/' + p)) ? KP_ALT[p] : p;
   const ENTER = [
-    { text: 'テイムした子を\nお預かりします。\n六年で仕上げましょう。', expr: 'smile', pose: 'clipboard' },
+    { text: 'テイムした子を\nお預かりします。\n6回の育成で\n仕上げましょう。', expr: 'smile', pose: 'clipboard' },
     { text: 'この子、\nまた大きく\nなりましたね。', expr: 'joy' },
     { text: '体重が、\nどんどん\n増えています。', expr: 'normal', pose: 'carry' },
-    { text: 'いちばん\n伸びる年です。\n大事にしましょう。', expr: 'serious' },
+    { text: 'いちばん\n伸びる時期です。\n大事にしましょう。', expr: 'serious' },
     { text: 'あごの形が、\nもう成体と\n変わりませんね。', expr: 'smile' },
     { text: '最後の育成です。\n仲間として送り出す\n準備をしましょう。', expr: 'serious' },
   ];
@@ -7272,7 +7272,7 @@ const Snd = (() => {
           ctx.fillStyle = rgba(INK, 0.8); ctx.translate(6, 6); ctx.fill(p); ctx.translate(-6, -6);
           ctx.fillStyle = C.red; ctx.fill(p); ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke(p);
           ctx.fillStyle = Tone.lines(rgba('#ffffff', 0.16), 9, 2); ctx.fill(p);
-          otext(ctx, '6年の育成が終わりました', 0, -22, { size: 28, fill: '#fff', stroke: INK, lw: 6, align: 'center', base: 'middle', maxW: 380 });
+          otext(ctx, '6回の育成が終わりました', 0, -22, { size: 28, fill: '#fff', stroke: INK, lw: 6, align: 'center', base: 'middle', maxW: 380 });
           otext(ctx, 'いよいよ 競技会へ', 0, 26, { size: 40, fill: [C.yellow, '#ffffff'], stroke: INK, lw: 8, align: 'center', base: 'middle', skew: -0.1, maxW: 380 });
           ctx.restore();
         }
@@ -8294,7 +8294,9 @@ const Snd = (() => {
   //  rest — 休養
   // =====================================================================
   const R = {};
-  const NARR = 'この年は、\nステーションで\nしっかり休ませた。', KSAY = 'おやすみなさい。\n……大きくなりましたね';
+  // 12-16  さん「歳で数えないのは徹底したはず」: 「この年は」をやめる(12-05 ゲーム時空: 年数を言わない)。
+  //   「吹き出しが変」: 2行だと雲が縦に細長く、ふちのでこぼこが文字にかぶっていた。3行に分けて丸に近い形にする
+  const NARR = '今回は、\nステーションで\nしっかり休ませた。', KSAY = 'おやすみなさい。\n……大きく\nなりましたね';
   Scenes.add('rest', {
     useCursor: false,
     enter() {
@@ -12469,7 +12471,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
       Trainer.bust(c, { x: 290 + sh, y: 770 + oy, s: 1.0, expr: shout ? 'shout' : 'serious', t, mouth: 1 });   // 目と口がコマ(y 330〜650)に入る高さ
     }, { lw: 7, gutter: 5 });
     if (a < 0.6) return;
-    const line = shout ? 'さあ、\n行きなさい!!' : '6年間のすべてを、\nぶつけましょう', u0 = shout ? u - 0.95 : u - 0.2, n = Math.floor(Math.max(0, u0) * 24);
+    const line = shout ? 'さあ、\n行きなさい!!' : '育ててきたすべてを、\nぶつけましょう', u0 = shout ? u - 0.95 : u - 0.2, n = Math.floor(Math.max(0, u0) * 24);
     if (u0 > 0) {
       ctx.save();
       const bx = shout ? 660 : 640, by = shout ? 440 : 450;
