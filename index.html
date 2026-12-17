@@ -6754,7 +6754,7 @@ const Snd = (() => {
   };
   // 12-17 「はじめの2回は表示されない…途中からできるようになる」→「そんな感じで」: 実践は育成の 3 回目(turn 2)から出す
   const JISSEN_FROM = 2;
-  const UNLOCK = { text: '今日から\n「実践」も\nできますよ！', expr: 'joy', pose: 'cheer' };
+  const UNLOCK = { text: '成長して\nきましたね。\n今日から\n実践練習も\nできますよ！', expr: 'joy', pose: 'cheer' };
   const refreshOrder = () => { const want = ['run', 'bite', 'guard'].concat(GS.turn >= JISSEN_FROM ? ['jissen'] : [], ['bond', 'rest']); CMD_ORDER.length = 0; CMD_ORDER.push(...want); };
   const TIRED = { text: '…疲れが\n見えます。\n休ませたほうが\nよさそうです。', expr: 'worry', pose: 'think' };
   const OK_LINE = { text: '了解です！', expr: 'smile', pose: 'cheer' };
