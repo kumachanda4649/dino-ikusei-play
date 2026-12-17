@@ -6752,6 +6752,10 @@ const Snd = (() => {
     rest: { text: '休むのも\n仕事のうち、\nです。', expr: 'normal', pose: 'think' },
     jissen: { text: '競技会と\n同じ種目で、\n腕だめしです。', expr: 'smile', pose: 'point' },
   };
+  // 12-17 「はじめの2回は表示されない…途中からできるようになる」→「そんな感じで」: 実践は育成の 3 回目(turn 2)から出す
+  const JISSEN_FROM = 2;
+  const UNLOCK = { text: '今日から\n「実践」も\nできますよ！', expr: 'joy', pose: 'cheer' };
+  const refreshOrder = () => { const want = ['run', 'bite', 'guard'].concat(GS.turn >= JISSEN_FROM ? ['jissen'] : [], ['bond', 'rest']); CMD_ORDER.length = 0; CMD_ORDER.push(...want); };
   const TIRED = { text: '…疲れが\n見えます。\n休ませたほうが\nよさそうです。', expr: 'worry', pose: 'think' };
   const OK_LINE = { text: '了解です！', expr: 'smile', pose: 'cheer' };
   const CONFIRM = { text: '疲れています。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };
@@ -6845,12 +6849,13 @@ const Snd = (() => {
     useCursor: true,
     enter() {
       P.t = 0; P.decided = false; P.decT = 0; P.chose = false; P.decId = null; P.sel = -1; P.selT = 0;
+      refreshOrder(); P.unlock = GS.turn === JISSEN_FROM;
       P.hot = CMD_ORDER.map(() => 0); P.lineKey = null; P.line = null; P.pend = null; P.anc = null; P.aiPath = null; P.aiClicked = false;
       P.warnId = null; P.warnT = 0;
       P.hero = new Actor(Rex); P.hero.play('idle', { t: 1.3 });
       P.tod = TODS[clamp(GS.turn, 0, 5)];
       P.growth = GS.growth();
-      say(GS.fatigue() ? TIRED : ENTER[clamp(GS.turn, 0, 5)]);
+      say(GS.fatigue() ? TIRED : P.unlock ? UNLOCK : ENTER[clamp(GS.turn, 0, 5)]);
       P.enterLine = P.line;
       Engine.hints = [{ keys: ['W', 'S'], label: 'えらぶ' }, { keys: ['Space', 'Enter'], mouse: 'L', label: '決定', tlabel: 'タップでえらぶ・もう1回で決定' }];
       bgm('plan');
@@ -6993,6 +6998,11 @@ const Snd = (() => {
         UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, c, { hot: P.hot[i], down: isDec && P.decT < 0.08, t, key: i + 1, warn, gains: P.hot[i] > 0.5 && id !== 'jissen' ? GS.gainsOf(id, 0.75) : null });
         if (isDec && P.decT < 0.3) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 * (1 - P.decT / 0.3); ctx.fillStyle = '#fff6c0'; ctx.fill(polyPath([[cardX(i) + CSK, cardY(i)], [cardX(i) + CW + CSK, cardY(i)], [cardX(i) + CW, cardY(i) + CH], [cardX(i), cardY(i) + CH]], true)); }
         ctx.restore();
+        // 実践が出た回(育成の 3 回目): カードの左の外に「NEW!」の札
+        if (id === 'jissen' && P.unlock && !P.decided) {
+          const bob = Math.sin(t * 6) * 3;
+          otext(ctx, 'NEW!', cardX(i) - 14 + 460 * (1 - ck), cardY(i) + CH / 2 + 9 + bob, { size: 26, fill: U.yellow, stroke: INK, lw: 6, align: 'right' });
+        }
         // 疲労の確かめ中: カードの左の外に「もう一度押すと決定」の札
         if (isWarn) {
           const wk = Ease.outBack(clamp(P.warnT / 0.25)), pu = 0.5 + 0.5 * Math.sin(t * 7);
