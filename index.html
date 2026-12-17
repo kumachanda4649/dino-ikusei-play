@@ -8,7 +8,7 @@
 html,body{margin:0;height:100%;background:#0d0a14;overflow:hidden;overscroll-behavior:none;touch-action:none}
 canvas{display:block;position:fixed;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;left:50%;top:50%;transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
 </style>
-<script>(function(){var A=["sp_allosaurus","sp_ankylosaurus","sp_brachiosaurus","sp_compsognathusr","sp_dilophosaurus","sp_dimetrodonr","sp_eoraptor","sp_hypsilophodon","sp_pachycephalosaurusr","sp_suchomimus","sp_triceratops","sp_troodonr","sp_tyrannosaurus","sp_velociraptorr"],D="sp_tyrannosaurus",R=["sp_triceratops","sp_ankylosaurus","sp_pachycephalosaurusr","sp_brachiosaurus","sp_velociraptorr","sp_allosaurus","sp_dimetrodonr","sp_suchomimus"],e=null;try{e=new URLSearchParams(location.search).get("egg")}catch(x){}var m=(e&&A.indexOf(e)>=0)?e:D;window.ASSET_MAIN_RT=m;var L=[m].concat(R),s={};for(var i=0;i<L.length;i++){var k=L[i];if(!k||s[k]||A.indexOf(k)<0)continue;s[k]=1;document.write('<script src="species/'+k+'.js"><\/script>');}})();</script>
+<script>(function(){var A=["sp_albertosaurus","sp_allocentrosaurusr","sp_allosaurus","sp_amargasaurus","sp_ankylosaurus","sp_archaeopteryx","sp_brachiosaurus","sp_carnotaurus","sp_compsognathusr","sp_dilophosaurus","sp_dimetrodonr","sp_eoraptor","sp_euoplocephalusr","sp_gigantoraptor","sp_gigantspinosaurus","sp_hypsilophodon","sp_iguanodonr","sp_ornitholestes","sp_pachycephalosaurusr","sp_protoceratopsr","sp_suchomimus","sp_triceratops","sp_troodonr","sp_tyrannosaurus","sp_velociraptorr"],D="sp_tyrannosaurus",R=["sp_triceratops","sp_ankylosaurus","sp_pachycephalosaurusr","sp_brachiosaurus","sp_velociraptorr","sp_allosaurus","sp_dimetrodonr","sp_suchomimus"],e=null;try{e=new URLSearchParams(location.search).get("egg")}catch(x){}var m=(e&&A.indexOf(e)>=0)?e:D;window.ASSET_MAIN_RT=m;var L=[m].concat(R),s={};for(var i=0;i<L.length;i++){var k=L[i];if(!k||s[k]||A.indexOf(k)<0)continue;s[k]=1;document.write('<script src="species/'+k+'.js"><\/script>');}})();</script>
 </head>
 <body>
 <canvas id="c" width="1280" height="720" tabindex="0"></canvas>
@@ -2359,7 +2359,7 @@ const UI = (() => {
   }
 
   // ---------- 上の帯 ----------
-  const fmtMass = kg => kg >= 1000 ? [(kg / 1000).toFixed(kg >= 10000 ? 0 : 1), 't'] : [String(Math.round(kg)), 'kg'];
+  const fmtMass = kg => kg >= 1000 ? [(kg / 1000).toFixed(kg >= 10000 ? 0 : 1), 't'] : [kg < 10 ? kg.toFixed(1) : String(Math.round(kg)), 'kg'];   // 12-18 小さい種(0.5m)が 0kg と出ていた
   function turnBar(ctx, x, y, w, o = {}) {
     const t = o.t || 0, bh = 64;
     const age = o.age != null ? o.age : GS.age, left = o.yearsLeft != null ? o.yearsLeft : GS.yearsLeft();
@@ -3057,7 +3057,9 @@ const VL = old => (u, t, c) => {
 //   ブラキオサウルスは首を立てた絵で、高さ ≒ 全長。14m だと受け止め・模擬戦で首が画面の上に出るので、19歳の若い個体として 8m にした(12-05)
 const DINO_ADULT_LEN = { sp_tyrannosaurus: 11.6, sp_triceratops: 8.6, sp_ankylosaurus: 7.5, sp_pachycephalosaurusr: 4.6, sp_brachiosaurus: 8, sp_velociraptorr: 2.0,
   sp_allosaurus: 8.5, sp_dimetrodonr: 3.5, sp_suchomimus: 10,   // 12-15 全種に広げる試しの3種(実在の全長の目安)
-  sp_hypsilophodon: 2, sp_compsognathusr: 1, sp_eoraptor: 1, sp_dilophosaurus: 7, sp_troodonr: 2.4 };   // 12-17 序盤に卵が手に入る5種(実在の全長の目安)
+  sp_hypsilophodon: 2, sp_compsognathusr: 1, sp_eoraptor: 1, sp_dilophosaurus: 7, sp_troodonr: 2.4,   // 12-17 序盤に卵が手に入る5種(実在の全長の目安)
+  sp_carnotaurus: 8, sp_iguanodonr: 10, sp_amargasaurus: 10, sp_protoceratopsr: 1.8, sp_archaeopteryx: 0.5, sp_gigantoraptor: 8,
+  sp_gigantspinosaurus: 4.2, sp_albertosaurus: 9, sp_euoplocephalusr: 6, sp_ornitholestes: 2 };   // 12-18 中盤・終盤に野生で卵が手に入る種(アロケントロは架空の種なので大きさの区分のまま)
 const DINO_HIP_K = { sp_brachiosaurus: 0.22 };   // 腰の高さ / 全長(既定 0.3)
 // 12-15 表に無い種も、押し出し・しっぽ跳びで同じ全長を使う(前は 9m 固定だった)
 function _adultLen(key) { const sp = typeof SPECIES === 'object' && SPECIES[_mainSpId(key)]; return DINO_ADULT_LEN[key] || ({ '大': 11, '中': 6, '小': 2 }[sp && sp.size] || 7); }
@@ -7145,7 +7147,7 @@ const Snd = (() => {
   const dinoName = () => { try { if (typeof GS.dinoName === 'function') return GS.dinoName() || 'ティラノサウルス'; } catch (e) { } return 'ティラノサウルス'; };
   const isLastYear = () => GS.turn >= (GS.maxTurn || 6);
   const HEAD_COL = { run: C.cyan, bite: C.red, guard: '#5b7bff', bond: '#ff5fa8', rest: '#6b7bd6', jissen: '#ff8a1f' };
-  const fmtMass = kg => kg >= 1000 ? (kg / 1000).toFixed(1) + 't' : Math.round(kg) + 'kg';
+  const fmtMass = kg => kg >= 1000 ? (kg / 1000).toFixed(1) + 't' : (kg < 10 ? kg.toFixed(1) : Math.round(kg)) + 'kg';
   const sfx = (n, o) => { try { Snd.sfx(n, o); } catch (e) { } };
   const rexH = len => len * 0.475;      // 絵の高さ ÷ 全長(仮の絵の比率。目安)
 
@@ -12828,7 +12830,7 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
       ctx.translate(lerp(-420, 0, na), 0);
       UI.nameTag(ctx, dinoName(), 36, 34, { size: 36, color: U.blue });
       otext(ctx, GS.stageName() + '　育成した子', 44, 128, { size: 26, fill: '#fff', stroke: INK, lw: 6 });
-      otext(ctx, '全長 ' + GS.lenM().toFixed(1) + 'm　体重 ' + (GS.massKg() / 1000).toFixed(1) + 't', 44, 166, { size: 26, fill: '#bfe0ff', stroke: INK, lw: 6 });
+      otext(ctx, '全長 ' + GS.lenM().toFixed(1) + 'm　体重 ' + (GS.massKg() >= 1000 ? (GS.massKg() / 1000).toFixed(1) + 't' : GS.massKg() < 10 ? GS.massKg().toFixed(1) + 'kg' : Math.round(GS.massKg()) + 'kg'), 44, 166, { size: 26, fill: '#bfe0ff', stroke: INK, lw: 6 });
       const ks = ['pow', 'spd', 'tgh', 'def', 'bond'];
       for (let i = 0; i < 5; i++) {
         const k = ks[i], x = 66 + i * 86, y = 222;
