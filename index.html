@@ -8863,7 +8863,7 @@ const Snd = (() => {
     }
     // ---- 本編の能力: もとの値(種の基本) → 育成で(＋) → 競技会で(＋) → 仲間入り(成績発表 58_meet.js と同じ列名) ----
     //   trained(育成後)が無いときは、逆算せずに もとの値 → 仲間入り だけ
-    const ry0 = CY + 146, RH = 40, hasT = !!c.trained, colB = CX + 206, colT = CX + 304, colM = CX + 400, colF = CX + 548;
+    const ry0 = CY + 140, RH = 37, hasT = !!c.trained, colB = CX + 206, colT = CX + 304, colM = CX + 400, colF = CX + 548;
     const hd = { size: 15, fill: rgba(INK, 0.7), align: 'right' };
     otext(ctx, 'もとの値', colB, ry0 - 16, hd);
     if (hasT) { otext(ctx, '育成で', colT, ry0 - 16, hd); otext(ctx, '競技会で', colM, ry0 - 16, hd); }
@@ -8914,7 +8914,7 @@ const Snd = (() => {
     }
     // ---- 称号 ----
     if (E.titleOn) {
-      const k = clamp((t - T_TITLE) / 0.35), s = Ease.pop(k), ty = my + (meetRows(c) > 1 ? MEET_ROW + 42 : 54);
+      const k = clamp((t - T_TITLE) / 0.35), s = Ease.pop(k), ty = my + (meetRows(c) > 1 ? MEET_ROW + 38 : 50);
       ctx.save(); ctx.translate(CX + 32, ty); ctx.scale(s, s);
       UI.ribbon(ctx, '称号', 0, -22, { size: 18, fill: INK, skew: 8 });
       otext(ctx, c.title, 92, 6, { size: 34, fill: ['#fff3a0', '#ffb800'], stroke: INK, lw: 8, maxW: CW - 150 });
@@ -8935,26 +8935,19 @@ const Snd = (() => {
           E.chips.push({ x: x + ox, y: y2 - 11, w, h: 25, it });
           x += w + 8;
         }
-        // 説明の読み方の案内(右に空きがあるときだけ)
-        const hint = TOUCH.on ? 'タップで説明' : 'マウスを乗せると説明';
-        if (x + textW(ctx, hint, 13) + 4 < CX + CW - 28) otext(ctx, hint, CX + CW - 30, y2 + 6, { size: 13, fill: rgba(INK, 0.6), align: 'right' });
-        ctx.restore();
-        // 説明の吹き出し(札の上に出す)
-        const sel = E.chips[E.tipShow];
-        if (sel && k2 >= 1) {
-          const it = sel.it, kind = it.from === 'special' ? '特別な称号の特性' : it.from === 'how' ? '育て方の特性' : '育てた方向の特性';
-          const head = it.name + '（' + kind + '）', bw = Math.max(textW(ctx, head, 16), textW(ctx, it.desc, 19)) + 36, bh = 62;
-          const cx0 = sel.x - ox + sel.w / 2, bx = clamp(cx0 - bw / 2, CX + 16, CX + CW - 24 - bw), by = sel.y - 12 - bh;
-          ctx.save();
-          ctx.fillStyle = rgba(INK, 0.45); ctx.fillRect(bx + 4, by + 4, bw, bh);
-          ctx.fillStyle = '#fffbe8'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.fill(); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(cx0 - 9, by + bh - 1); ctx.lineTo(cx0, by + bh + 10); ctx.lineTo(cx0 + 9, by + bh - 1); ctx.closePath(); ctx.fill();
-          ctx.beginPath(); ctx.moveTo(cx0 - 9, by + bh); ctx.lineTo(cx0, by + bh + 10); ctx.lineTo(cx0 + 9, by + bh); ctx.stroke();
-          ctx.restore();
-          otext(ctx, head, bx + 18, by + 24, { size: 16, fill: it.from === 'special' ? '#c27a00' : it.from === 'how' ? '#2a6fb0' : rgba(INK, 0.75) });
-          otext(ctx, it.desc, bx + 18, by + 50, { size: 19, fill: INK });
+        // 説明の行(札の下)。選んだ札があればその説明、なければ読み方の案内。称号などの上に重ねない
+        const sel = E.chips[E.tipShow], y3 = y2 + 33, x0 = CX + 84, xMax = CX + CW - 30;
+        if (sel) {
+          const it = sel.it, kind = it.from === 'special' ? '特別な称号' : it.from === 'how' ? '育て方' : '育てた方向';
+          const col = it.from === 'special' ? '#b86e00' : it.from === 'how' ? '#2a6fb0' : rgba(INK, 0.7);
+          const head = it.name + '（' + kind + '）', hw = textW(ctx, head, 15) + 10;
+          const ds = Math.min(17, 17 * (xMax - x0 - hw) / Math.max(1, textW(ctx, it.desc, 17)));
+          otext(ctx, head, x0, y3, { size: 15, fill: col });
+          otext(ctx, it.desc, x0 + hw, y3, { size: ds, fill: INK });
+        } else {
+          otext(ctx, TOUCH.on ? '札をタップすると、説明が出ます' : '札にマウスを乗せると、説明が出ます', x0, y3, { size: 15, fill: rgba(INK, 0.55) });
         }
+        ctx.restore();
       }
     }
     ctx.restore();
