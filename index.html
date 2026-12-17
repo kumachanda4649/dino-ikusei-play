@@ -8,7 +8,7 @@
 html,body{margin:0;height:100%;background:#0d0a14;overflow:hidden;overscroll-behavior:none;touch-action:none}
 canvas{display:block;position:fixed;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;left:50%;top:50%;transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
 </style>
-<script>(function(){var A=["sp_allosaurus","sp_ankylosaurus","sp_brachiosaurus","sp_dimetrodonr","sp_pachycephalosaurusr","sp_suchomimus","sp_triceratops","sp_tyrannosaurus","sp_velociraptorr"],D="sp_tyrannosaurus",R=["sp_triceratops","sp_ankylosaurus","sp_pachycephalosaurusr","sp_brachiosaurus","sp_velociraptorr","sp_allosaurus","sp_dimetrodonr","sp_suchomimus"],e=null;try{e=new URLSearchParams(location.search).get("egg")}catch(x){}var m=(e&&A.indexOf(e)>=0)?e:D;window.ASSET_MAIN_RT=m;var L=[m].concat(R),s={};for(var i=0;i<L.length;i++){var k=L[i];if(!k||s[k]||A.indexOf(k)<0)continue;s[k]=1;document.write('<script src="species/'+k+'.js"><\/script>');}})();</script>
+<script>(function(){var A=["sp_allosaurus","sp_ankylosaurus","sp_brachiosaurus","sp_compsognathusr","sp_dilophosaurus","sp_dimetrodonr","sp_eoraptor","sp_hypsilophodon","sp_pachycephalosaurusr","sp_suchomimus","sp_triceratops","sp_troodonr","sp_tyrannosaurus","sp_velociraptorr"],D="sp_tyrannosaurus",R=["sp_triceratops","sp_ankylosaurus","sp_pachycephalosaurusr","sp_brachiosaurus","sp_velociraptorr","sp_allosaurus","sp_dimetrodonr","sp_suchomimus"],e=null;try{e=new URLSearchParams(location.search).get("egg")}catch(x){}var m=(e&&A.indexOf(e)>=0)?e:D;window.ASSET_MAIN_RT=m;var L=[m].concat(R),s={};for(var i=0;i<L.length;i++){var k=L[i];if(!k||s[k]||A.indexOf(k)<0)continue;s[k]=1;document.write('<script src="species/'+k+'.js"><\/script>');}})();</script>
 </head>
 <body>
 <canvas id="c" width="1280" height="720" tabindex="0"></canvas>
@@ -1309,8 +1309,10 @@ const GS = {
   },
   // 体つきの成長度 0(13歳)..1(19歳)。Rex.draw の growth に渡す
   growth(age = this.age) { return clamp((rexLenM(age) - rexLenM(13)) / (rexLenM(19) - rexLenM(13))); },
-  lenM(age = this.age) { return rexLenM(age); },
-  massKg(age = this.age) { return rexMassKg(age); },
+  // 12-17 全長・体重は、育てる種の大人の全長(08_art.js の _adultLen)に合わせて、ティラノの成長曲線を縮める(前はどの種もティラノの数字だった)。体重は長さの3乗で
+  sizeK() { try { return typeof _adultLen === 'function' && typeof ASSET_MAIN === 'string' ? _adultLen(ASSET_MAIN) / rexLenM(19) : 1; } catch (e) { return 1; } },
+  lenM(age = this.age) { return rexLenM(age) * this.sizeK(); },
+  massKg(age = this.age) { return rexMassKg(age) * Math.pow(this.sizeK(), 3); },
   fatigue() { return this.stamina < 25; },
   yearsLeft() { return this.maxTurn - this.turn; },
   // 12-05 「ゲーム時空」: 画面には年齢・年数を出さず、成長の段階で見せる(中の age は体の大きさの計算にだけ使う)
@@ -1361,7 +1363,7 @@ const GS = {
     const a0 = this.age, g = { pow: 3, spd: 2, tgh: 4, def: 2, bond: 0 };
     for (const k in g) this.st[k] = clamp(this.st[k] + g[k], 0, 100);
     this.turn++; this.age++; this.stamina = clamp(this.stamina + 12, 0, 100);
-    const ret = { age: [a0, this.age], len: [rexLenM(a0), rexLenM(this.age)], mass: [rexMassKg(a0), rexMassKg(this.age)], gains: g };
+    const ret = { age: [a0, this.age], len: [this.lenM(a0), this.lenM(this.age)], mass: [this.massKg(a0), this.massKg(this.age)], gains: g };
     if (this.log.length) this.log[this.log.length - 1].adv = ret;      // その年の記録にも残す(ダイジェストで使う)
     return ret;
   },
@@ -3054,7 +3056,8 @@ const VL = old => (u, t, c) => {
 // 19歳(育ちきり)の全長(m)。しっぽ跳び・押し出しの BODY と同じ値。表に無い種は本編の大きさの区分(大・中・小)の目安
 //   ブラキオサウルスは首を立てた絵で、高さ ≒ 全長。14m だと受け止め・模擬戦で首が画面の上に出るので、19歳の若い個体として 8m にした(12-05)
 const DINO_ADULT_LEN = { sp_tyrannosaurus: 11.6, sp_triceratops: 8.6, sp_ankylosaurus: 7.5, sp_pachycephalosaurusr: 4.6, sp_brachiosaurus: 8, sp_velociraptorr: 2.0,
-  sp_allosaurus: 8.5, sp_dimetrodonr: 3.5, sp_suchomimus: 10 };   // 12-15 全種に広げる試しの3種(実在の全長の目安)
+  sp_allosaurus: 8.5, sp_dimetrodonr: 3.5, sp_suchomimus: 10,   // 12-15 全種に広げる試しの3種(実在の全長の目安)
+  sp_hypsilophodon: 2, sp_compsognathusr: 1, sp_eoraptor: 1, sp_dilophosaurus: 7, sp_troodonr: 2.4 };   // 12-17 序盤に卵が手に入る5種(実在の全長の目安)
 const DINO_HIP_K = { sp_brachiosaurus: 0.22 };   // 腰の高さ / 全長(既定 0.3)
 // 12-15 表に無い種も、押し出し・しっぽ跳びで同じ全長を使う(前は 9m 固定だった)
 function _adultLen(key) { const sp = typeof SPECIES === 'object' && SPECIES[_mainSpId(key)]; return DINO_ADULT_LEN[key] || ({ '大': 11, '中': 6, '小': 2 }[sp && sp.size] || 7); }
@@ -7213,7 +7216,8 @@ const Snd = (() => {
       S.hero = new Actor(Rex);
       // 休養は眠る・ふれあいははしゃぐ(絵が無ければ前のまま)
       S.hero.play(r.cmd === 'rest' && (Rex.isMain || Img.has('sd_ouga/sleep')) ? 'sleep' : r.cmd === 'bond' && !Rex.isMain && Img.has('sd_ouga/frolic') ? 'frolic' : r.grade === 'BAD' ? 'idle' : 'happy');
-      S.ppm1 = clamp(470 / S.len0, 44, 72);
+      // 12-17 小さい種(1m のエオラプトルなど)が点のように小さかった。育成画面と同じ共通の物差し(全長 10m の大人を 620px)にする
+      S.ppm1 = typeof adultPpm === 'function' && Rex.isMain ? adultPpm(Rex, 620) : clamp(470 / S.len0, 44, 72);
       // 伸びる能力を順に数え上げる
       S.gk = KEYS.filter(k => r.gains[k] > 0); S.gStart = {};
       S.gk.forEach((k, i) => { S.gStart[k] = 0.5 + i * 0.25; pushEv(S.gStart[k], () => sfx('statup', { pitch: i })); });
