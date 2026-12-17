@@ -1147,18 +1147,18 @@ const CMDS = {
   rest: { id: 'rest', name: '休養', sub: 'スタミナ回復　やる気▲', cost: -55, scene: 'rest', icon: 'rest' },
   // 12-17 「トレーニングメニューに実践を入れて。レースとかほかのやつも入れれるように」「育成の1回分にする」:
   //   競技会の種目(PRACTICE)から1つ選んで、競技会と同じ形(相手つき・順位)で遊ぶ。その種目に効く能力(MEET_EVENTS の stats)が伸びる
-  jissen: { id: 'jissen', name: '実践', sub: '競技会の種目で鍛える', cost: 30, scene: 'jissen', icon: 'crown' },
+  // 12-17 「実践の中にはまぁ全部50でいいんじゃないすかね」: 消費は 30→50
+  jissen: { id: 'jissen', name: '実践', sub: '競技会の種目で鍛える', cost: 50, scene: 'jissen', icon: 'crown' },
 };
 const CMD_ORDER = ['run', 'bite', 'guard', 'jissen', 'bond', 'rest'];
 // 実践で選べる種目(競技会と同じ)。scene = 入る場面(模擬戦は前置きなしで短い型へ直接)
+// 12-17 「実践の中に普通のメニューとの重複は省いて」: レース(走り込みと同じ場面)・力比べ(咬合トレと同じ場面)は外した
 const PRACTICE = [
-  { id: 'race', name: 'レース', scene: 'run', icon: 'run' },
-  { id: 'bite', name: '力比べ', scene: 'bite', icon: 'bite' },
   { id: 'push', name: '押し出し', scene: 'push', icon: 'guard' },
   { id: 'tail', name: 'しっぽ跳び', scene: 'tail', icon: 'run' },
-  { id: 'battle', name: '模擬戦', scene: 'battle', icon: 'crown', cost: 50 },   // 12-17 「模擬戦の消費をもうちょっと上げましょうか…50位」
+  { id: 'battle', name: '模擬戦', scene: 'battle', icon: 'crown' },
 ];
-// 実践の種目ごとのスタミナの消費(種目に cost が無ければ実践の 30)
+// 実践の種目ごとのスタミナの消費(種目に cost が無ければ実践の 50)
 const practiceCost = id => { const p = PRACTICE.find(e => e.id === id); return p && p.cost != null ? p.cost : CMDS.jissen.cost; };
 // 本編の能力の名前(MEET_EVENTS の stats)→ 育成の能力
 const RPG2ST = { agi: 'spd', atk: 'pow', hp: 'tgh', def: 'def' };
@@ -7050,7 +7050,7 @@ const Snd = (() => {
       J.hot = PRACTICE.map(() => 0).concat([0]);
       Engine.hints = [{ keys: ['W', 'S'], label: 'えらぶ' }, { keys: ['Space', 'Enter'], mouse: 'L', label: '決定', tlabel: 'タップでえらぶ・もう1回で決定' }, { keys: ['Esc'], label: 'もどる', tlabel: '「もどる」で育成画面へ' }];
     },
-    ai(dt) {   // 自動プレイ: いちばん上(レース)を選ぶ
+    ai(dt) {   // 自動プレイ: いちばん上(押し出し)を選ぶ
       if (J.decided) return;
       J.aiT += dt; const c = { x: cardX(0) + CW * 0.6, y: cardY(0) + CH * 0.5 };
       Input.vmove(lerp(Input.mx, c.x, Math.min(1, dt * 4)), lerp(Input.my, c.y, Math.min(1, dt * 4)));
