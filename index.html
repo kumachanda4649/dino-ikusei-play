@@ -1151,7 +1151,7 @@ const CMDS = {
   jissen: { id: 'jissen', name: '実践', sub: '競技会の種目で鍛える', cost: 50, scene: 'jissen', icon: 'crown' },
 };
 const CMD_ORDER = ['run', 'bite', 'guard', 'jissen', 'bond', 'rest'];
-const DOWN_AT = 20, DOWN_LOSS = 2;   // スタミナがこれ未満だと練習で倒れることがある / 倒れたときに下がる能力の量(12-19 )
+const DOWN_AT = 30, DOWN_LOSS = 2;   // 払ったあとのスタミナがこれ未満だと練習で倒れることがある(最大 100 の 30%。12-19 「30% を切るとにしよ」) / 倒れたときに下がる能力の量
 // 実践で選べる種目(競技会と同じ)。scene = 入る場面(模擬戦は前置きなしで短い型へ直接)
 // 12-17 「実践の中に普通のメニューとの重複は省いて」: レース(走り込みと同じ場面)・力比べ(咬合トレと同じ場面)は外した
 const PRACTICE = [
@@ -1317,7 +1317,7 @@ const GS = {
   fatigue() { return this.stamina < 25; },
   // 12-19 「体力が20%を下回れば下回るほどダウンする確率を上げて。ゼロだと100%で」「1つのターン強制的に休みでペナルティーをちょっと」
   //   「そのコストを使用した場合、残り20%位の体力以下になっちゃう場合確率で発動する」
-  //   練習(走り込み・咬合トレ・受け止め・実践)のスタミナを払ったあとの残りが 20 未満なら、(20 − 残り) ÷ 20 の確率で倒れる(残り 19 で 5%・10 で 50%・0 以下で 100%)
+  //   練習(走り込み・咬合トレ・受け止め・実践)のスタミナを払ったあとの残りが DOWN_AT(30) 未満なら、(30 − 残り) ÷ 30 の確率で倒れる(残り 27 で 10%・15 で 50%・0 以下で 100%)。12-19 「30% を切るとにしよ」で 20 → 30
   //   cmd = 'run' | 'bite' | 'guard' | 'jissen'。実践は種目 evId の重さで数える(evId が無いときはカードの値)
   downRate(cmd, evId) {
     const cost = cmd === 'jissen' && evId ? practiceCost(evId) : CMDS[cmd] ? CMDS[cmd].cost : 0;
@@ -2521,7 +2521,7 @@ const UI = (() => {
       const wnx = x + Math.round(h * 1.22) + sk * 0.55 + 14, wns = Math.round(h * 0.37);
       ctx.save(); ctx.translate(wnx + textW(ctx, cmd.name, wns) + 58, y + h * 0.3); ctx.scale(0.82, 0.82); ctx.rotate(-0.08 + Math.sin(t * 8) * 0.03);
       const wp = quadPath(-46, -13, 98, 26, 6); shadowFill(ctx, wp, [2, 2], INK); ctx.fillStyle = U.red; ctx.fill(wp); strokeP(ctx, wp, 2.5);
-      // 12-19 払ったあとのスタミナが 20 未満になるときは、倒れる確率を出す(o.downRate = GS.downRate)
+      // 12-19 払ったあとのスタミナが 30 未満になるときは、倒れる確率を出す(o.downRate = GS.downRate)
       const dr = o.downRate || 0;
       icon(ctx, 'warn', -32, 0, 18); otext(ctx, dr > 0 ? 'ダウン' + Math.round(dr * 100) + '%' : '疲労注意', -20, 1, { size: 15, fill: '#fff', base: 'middle', maxW: 62 });
       ctx.restore();
@@ -6786,7 +6786,7 @@ const Snd = (() => {
   const TIRED = { text: '…疲れが\n見えます。\n休ませたほうが\nよさそうです。', expr: 'worry', pose: 'think' };
   const OK_LINE = { text: '了解です！', expr: 'smile', pose: 'cheer' };
   const CONFIRM = { text: '疲れています。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };
-  const CONFIRM_D = { text: 'このままだと\n倒れてしまう\nかもしれません。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };   // 12-19 払ったあとのスタミナが 20 未満(GS.downRate)
+  const CONFIRM_D = { text: 'このままだと\n倒れてしまう\nかもしれません。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };   // 12-19 払ったあとのスタミナが 30 未満(GS.downRate)
   // 12-17 「実践」を足して6枚。高さ 57→48・間 62→51 にして、下の操作の案内の帯に重ならないようにした
   const CW = 380, CH = 47, CSK = 11;
   const cardX = i => 872 - i * 9, cardY = i => 354 + i * 50;
