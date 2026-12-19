@@ -1151,6 +1151,7 @@ const CMDS = {
   jissen: { id: 'jissen', name: '実践', sub: '競技会の種目で鍛える', cost: 50, scene: 'jissen', icon: 'crown' },
 };
 const CMD_ORDER = ['run', 'bite', 'guard', 'jissen', 'bond', 'rest'];
+const DOWN_AT = 20, DOWN_LOSS = 2;   // スタミナがこれ未満だと練習で倒れることがある / 倒れたときに下がる能力の量(12-19 )
 // 実践で選べる種目(競技会と同じ)。scene = 入る場面(模擬戦は前置きなしで短い型へ直接)
 // 12-17 「実践の中に普通のメニューとの重複は省いて」: レース(走り込みと同じ場面)・力比べ(咬合トレと同じ場面)は外した
 const PRACTICE = [
@@ -1314,6 +1315,16 @@ const GS = {
   lenM(age = this.age) { return rexLenM(age) * this.sizeK(); },
   massKg(age = this.age) { return rexMassKg(age) * Math.pow(this.sizeK(), 3); },
   fatigue() { return this.stamina < 25; },
+  // 12-19 「体力が20%を下回れば下回るほどダウンする確率を上げて。ゼロだと100%で」「1つのターン強制的に休みでペナルティーをちょっと」
+  //   「そのコストを使用した場合、残り20%位の体力以下になっちゃう場合確率で発動する」
+  //   練習(走り込み・咬合トレ・受け止め・実践)のスタミナを払ったあとの残りが 20 未満なら、(20 − 残り) ÷ 20 の確率で倒れる(残り 19 で 5%・10 で 50%・0 以下で 100%)
+  //   cmd = 'run' | 'bite' | 'guard' | 'jissen'。実践は種目 evId の重さで数える(evId が無いときはカードの値)
+  downRate(cmd, evId) {
+    const cost = cmd === 'jissen' && evId ? practiceCost(evId) : CMDS[cmd] ? CMDS[cmd].cost : 0;
+    if (!(cost > 0) || !['run', 'bite', 'guard', 'jissen'].includes(cmd)) return 0;
+    const s = this.stamina - cost;
+    return s >= DOWN_AT ? 0 : clamp((DOWN_AT - s) / DOWN_AT);
+  },
   yearsLeft() { return this.maxTurn - this.turn; },
   // 12-05 「ゲーム時空」: 画面には年齢・年数を出さず、成長の段階で見せる(中の age は体の大きさの計算にだけ使う)
   //   段階 = 幼体(13〜14)・若い個体(15〜17)・成体(18〜)。絵の3段階(grow1〜3)とおおよそ合う
@@ -1327,6 +1338,7 @@ const GS = {
     else if (cmd === 'guard') { g.def = lerp(6, 15, sc) * m; g.tgh = lerp(2, 5, sc) * m; if (sc >= 0.6) g.bond = 3; }
     else if (cmd === 'bond') { g.bond = lerp(2, 18, sc); }   // 呼びかけで何もしないと +2(11-15「＋2 に下げる」)
     else if (cmd === 'rest') { g.tgh = 2; }
+    else if (cmd === 'down') { g.pow = g.spd = g.tgh = g.def = -DOWN_LOSS; }   // 倒れた: 休みになり、攻撃・素早さ・体力・防御が少し下がる
     else if (String(cmd).startsWith('jissen')) {
       // 実践: 'jissen:<種目>'。種目に効く能力へ、重みの合計が 1.3(走り込みなどの主 1 + 副 0.3 と同じ)になるようにならして配る
       const ev = MEET_EVENTS.find(e => e.id === (String(cmd).split(':')[1] || this.practice));
@@ -1351,10 +1363,11 @@ const GS = {
     if (res.cmd === 'run' || res.cmd === 'bite' || res.cmd === 'guard' || res.cmd === 'jissen') { if (sc >= 0.9) dMd = 1; else if (sc < 0.3) dMd = -1; if (fat) dMd -= 1; }
     else if (res.cmd === 'bond') dMd = sc >= 0.5 ? 1 : 0;
     else if (res.cmd === 'rest') dMd = 1;
+    else if (res.cmd === 'down') { dSt = -CMDS.rest.cost; dMd = -1; }   // 倒れた回は休養と同じだけスタミナが戻る。やる気は1つ下がる
     for (const k in g) s[k] = clamp(s[k] + g[k], 0, 100);
     this.stamina = clamp(this.stamina + dSt, 0, 100); this.mood = clamp(this.mood + dMd, 0, 4);
     const grade = res.grade || (sc >= 0.9 ? 'PERFECT' : sc >= 0.65 ? 'GREAT' : sc >= 0.35 ? 'GOOD' : 'BAD');
-    this.last = { cmd: res.cmd, event: evId, place: res.place || null, score: sc, grade, gains: g, before, after: Object.assign({}, s), stamina: [st0, this.stamina], mood: [md0, this.mood], fatigue: fat, age: this.age, detail: res.detail || null };
+    this.last = { cmd: res.cmd, from: res.from || null, event: evId, place: res.place || null, score: sc, grade, gains: g, before, after: Object.assign({}, s), stamina: [st0, this.stamina], mood: [md0, this.mood], fatigue: fat, age: this.age, detail: res.detail || null };
     this.log.push(this.last); this.result = null;
     return this.last;
   },
@@ -1422,12 +1435,18 @@ const Flow = {
   },
   choose(cmd) {                                                                           // 命令を決めた
     if (Scenes.busy || !CMDS[cmd]) return false;
+    // 練習を選んだのにスタミナが足りないと、倒れて休みになる(GS.downRate)
+    //   実践は種目を選んだとき(practice)に決める(種目の札にも確率を出すため)
+    if (cmd !== 'jissen' && GS.downRate(cmd) > 0 && GS.rng() < GS.downRate(cmd)) {
+      GS.cmd = cmd; return Scenes.go('rest', { down: true, from: cmd }, { type: 'slash', dur: AD(0.75) });
+    }
     GS.cmd = cmd; return Scenes.go(CMDS[cmd].scene, {}, { type: 'slash', dur: AD(0.75) });
   },
   // 実践: 種目を選んだ(41_jissen.js)。競技会と同じ形(sp.meet)で遊び、終われば finish / afterBattle がここの印を見て育成の結果にする
   practice(evId) {
     if (Scenes.busy) return false;
     const p = PRACTICE.find(e => e.id === evId); if (!p) return false;
+    if (GS.downRate('jissen', evId) > 0 && GS.rng() < GS.downRate('jissen', evId)) { GS.cmd = 'jissen'; return Scenes.go('rest', { down: true, from: 'jissen:' + evId }, { type: 'slash', dur: AD(0.75) }); }   // 12-19 倒れて休み
     GS.practice = evId;
     const ok = Scenes.go(p.scene, { meet: true, event: evId, practice: true }, { type: evId === 'battle' ? 'flash' : 'slash', dur: AD(0.75) });
     if (ok === false) GS.practice = null;
@@ -2325,7 +2344,8 @@ const UI = (() => {
       const d = Math.round(o.delta), bob = Math.abs(wave(t, 0.7)) * 3, tx = gx + gw - 62, ty = y + 4 - bob;
       const tag = quadPath(tx - 2, ty - 15, 64, 22, 6);
       shadowFill(ctx, tag, [2, 2], INK); ctx.fillStyle = d >= 0 ? U.yellow : U.gray; ctx.fill(tag); strokeP(ctx, tag, 2.2);
-      icon(ctx, 'up', tx + 12, ty - 4, 17, { color: d >= 0 ? U.red : U.gray });
+      if (d >= 0) icon(ctx, 'up', tx + 12, ty - 4, 17, { color: U.red });
+      else { ctx.save(); ctx.translate(tx + 12, ty - 4); ctx.rotate(Math.PI); icon(ctx, 'up', 0, 0, 17, { color: '#3a6fd6' }); ctx.restore(); }   // 下がったときは下向きの矢印
       number(ctx, d, tx + 22, ty + 4, { size: 20, sign: true, fill: d >= 0 ? U.red : '#fff', stroke: INK });
     }
     ctx.restore();
@@ -2501,7 +2521,9 @@ const UI = (() => {
       const wnx = x + Math.round(h * 1.22) + sk * 0.55 + 14, wns = Math.round(h * 0.37);
       ctx.save(); ctx.translate(wnx + textW(ctx, cmd.name, wns) + 58, y + h * 0.3); ctx.scale(0.82, 0.82); ctx.rotate(-0.08 + Math.sin(t * 8) * 0.03);
       const wp = quadPath(-46, -13, 98, 26, 6); shadowFill(ctx, wp, [2, 2], INK); ctx.fillStyle = U.red; ctx.fill(wp); strokeP(ctx, wp, 2.5);
-      icon(ctx, 'warn', -32, 0, 18); otext(ctx, '疲労注意', -20, 1, { size: 15, fill: '#fff', base: 'middle' });
+      // 12-19 払ったあとのスタミナが 20 未満になるときは、倒れる確率を出す(o.downRate = GS.downRate)
+      const dr = o.downRate || 0;
+      icon(ctx, 'warn', -32, 0, 18); otext(ctx, dr > 0 ? 'ダウン' + Math.round(dr * 100) + '%' : '疲労注意', -20, 1, { size: 15, fill: '#fff', base: 'middle', maxW: 62 });
       ctx.restore();
     }
     // 選択中の矢印
@@ -6764,6 +6786,7 @@ const Snd = (() => {
   const TIRED = { text: '…疲れが\n見えます。\n休ませたほうが\nよさそうです。', expr: 'worry', pose: 'think' };
   const OK_LINE = { text: '了解です！', expr: 'smile', pose: 'cheer' };
   const CONFIRM = { text: '疲れています。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };
+  const CONFIRM_D = { text: 'このままだと\n倒れてしまう\nかもしれません。\n本当に\n続けますか？', expr: 'worry', pose: 'think' };   // 12-19 払ったあとのスタミナが 20 未満(GS.downRate)
   // 12-17 「実践」を足して6枚。高さ 57→48・間 62→51 にして、下の操作の案内の帯に重ならないようにした
   const CW = 380, CH = 47, CSK = 11;
   const cardX = i => 872 - i * 9, cardY = i => 354 + i * 50;
@@ -6805,7 +6828,8 @@ const Snd = (() => {
   function autoTarget() {
     if (GS.fatigue()) return 'rest';   // 疲労なら休養(疲労の確かめの一拍には入らない)
     if (GS.turn === 0) return 'guard';   // 自動プレイで実際に遊ぶのは 1 年目の 1 回だけ(あとは育成ダイジェストへ)。受け止め(新しい防御のミニゲーム)を見せる
-    return ['bite', 'run', 'bond', 'bite', 'run'][(GS.turn - 1) % 5];
+    const pick = ['bite', 'run', 'bond', 'bite', 'run'][(GS.turn - 1) % 5];
+    return GS.downRate(pick) > 0 ? 'rest' : pick;   // 自動プレイは倒れそうなら休む
   }
   function cardCenter(i) { return { x: cardX(i) + CW * 0.5 + 10, y: cardY(i) + CH * 0.5 }; }
   function hovered() {
@@ -6816,17 +6840,17 @@ const Snd = (() => {
     if (i === P.sel || i < 0) return;
     P.sel = i; P.selT = 0; P.warnId = null; if (!quiet) snd('ui_move');
     const id = CMD_ORDER[i];
-    if ((id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && GS.fatigue()) say(TIRED, true); else say(HOVER[id], true);
+    if ((id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && (GS.fatigue() || GS.downRate(id) > 0)) say(TIRED, true); else say(HOVER[id], true);
   }
   // 疲労中の走り込み・咬合トレは、1回目は確かめの一拍(揺れ・お姉さんの一言)、同じカードをもう一度押すと決定
   const DEC_LOCK = 0.6;
-  const isRisky = id => (id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && GS.fatigue();
+  const isRisky = id => (id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && (GS.fatigue() || GS.downRate(id) > 0);
   function tryDecide(i) {
     const id = CMD_ORDER[i];
     if (isRisky(id) && P.warnId !== id && !Input.auto) {   // 自動プレイは止めない(そもそも疲労なら休養を選ぶ)
       P.warnId = id; P.warnT = 0; P.sel = i;
       snd('ui_back'); FX.shake(4, 0.18);
-      say(CONFIRM, true, true);
+      say(GS.downRate(id) > 0 ? CONFIRM_D : CONFIRM, true, true);
       return;
     }
     decide(i);
@@ -6994,13 +7018,13 @@ const Snd = (() => {
       // ---- 右下: 命令カード ----
       for (let i = 0; i < CMD_ORDER.length; i++) {
         const ck = Ease.outBack(inK(i + 2)); if (ck <= 0) continue;
-        const id = CMD_ORDER[i], c = CMDS[id], warn = (id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && GS.stamina < 25;
+        const id = CMD_ORDER[i], c = CMDS[id], warn = (id === 'run' || id === 'bite' || id === 'guard' || id === 'jissen') && (GS.stamina < 25 || GS.downRate(id) > 0), dRate = GS.downRate(id);
         const isDec = P.decided && i === P.sel, bounce = isDec ? Math.sin(Math.min(1, P.decT / 0.3) * Math.PI) : 0;
         const isWarn = !P.decided && P.warnId === id, wsh = isWarn ? Math.sin(P.warnT * 55) * 9 * Math.max(0, 1 - P.warnT / 0.35) : 0;
         ctx.save(); ctx.translate(460 * (1 - ck) + wsh, -bounce * 10);
         if (isDec) { const c0 = cardCenter(i); ctx.translate(c0.x, c0.y); ctx.scale(1 + bounce * 0.06, 1 + bounce * 0.06); ctx.translate(-c0.x, -c0.y); }
         if (P.decided && !isDec) ctx.globalAlpha = 1 - 0.45 * clamp(P.decT / 0.2);
-        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, c, { hot: P.hot[i], down: isDec && P.decT < 0.08, t, key: i + 1, warn, gains: P.hot[i] > 0.5 && id !== 'jissen' ? GS.gainsOf(id, 0.75) : null });
+        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, c, { hot: P.hot[i], down: isDec && P.decT < 0.08, t, key: i + 1, warn, downRate: dRate, gains: P.hot[i] > 0.5 && id !== 'jissen' ? GS.gainsOf(id, 0.75) : null });
         if (isDec && P.decT < 0.3) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 * (1 - P.decT / 0.3); ctx.fillStyle = '#fff6c0'; ctx.fill(polyPath([[cardX(i) + CSK, cardY(i)], [cardX(i) + CW + CSK, cardY(i)], [cardX(i) + CW, cardY(i) + CH], [cardX(i), cardY(i) + CH]], true)); }
         ctx.restore();
         // 実践が出た回(育成の 3 回目): カードの左の外に「NEW!」の札
@@ -7118,7 +7142,7 @@ const Snd = (() => {
         const ev = PRACTICE[i], isDec = J.decided && J.sel === i;
         ctx.save(); ctx.translate(500 * (1 - ck), isDec ? -Math.sin(Math.min(1, J.decT / 0.3) * Math.PI) * 10 : 0);
         if (J.decided && !isDec) ctx.globalAlpha = 1 - 0.45 * clamp(J.decT / 0.2);
-        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, cardOf(ev), { hot: J.hot[i], down: isDec && J.decT < 0.08, t, key: i + 1, warn: GS.stamina < 25, gains: J.hot[i] > 0.5 ? GS.gainsOf('jissen:' + ev.id, 0.75) : null });
+        UI.cmdCard(ctx, cardX(i), cardY(i), CW, CH, cardOf(ev), { hot: J.hot[i], down: isDec && J.decT < 0.08, t, key: i + 1, warn: GS.stamina < 25 || GS.downRate('jissen', ev.id) > 0, downRate: GS.downRate('jissen', ev.id), gains: J.hot[i] > 0.5 ? GS.gainsOf('jissen:' + ev.id, 0.75) : null });
         ctx.restore();
       }
       // もどる
@@ -7142,11 +7166,11 @@ const Snd = (() => {
   const U = PAL.ui || {};
   const C = { red: U.red || '#e8344a', yellow: U.yellow || '#ffd23c', navy: U.navy || '#1d2a5c', cyan: U.cyan || '#2ec4e6', orange: U.orange || '#ff8a2c' };
   const KEYS = ['pow', 'spd', 'tgh', 'def', 'bond'];
-  const cmdName = id => (typeof CMDS !== 'undefined' && CMDS[id] && CMDS[id].name) || ({ run: '走り込み', bite: RexAtk.short, guard: '受け止め', bond: 'ふれあい', rest: '休養' })[id] || '';
-  const TITLE = { run: () => cmdName('run') + ' の結果', bite: () => cmdName('bite') + ' の結果', guard: () => cmdName('guard') + ' の結果', bond: () => cmdName('bond'), rest: () => cmdName('rest'), jissen: () => '実践（' + (((typeof PRACTICE !== 'undefined' && GS.last && PRACTICE.find(p => p.id === GS.last.event)) || {}).name || '') + '）の結果' };
+  const cmdName = id => (typeof CMDS !== 'undefined' && CMDS[id] && CMDS[id].name) || ({ run: '走り込み', bite: RexAtk.short, guard: '受け止め', bond: 'ふれあい', rest: '休養', down: 'ダウン' })[id] || '';
+  const TITLE = { run: () => cmdName('run') + ' の結果', bite: () => cmdName('bite') + ' の結果', guard: () => cmdName('guard') + ' の結果', bond: () => cmdName('bond'), rest: () => cmdName('rest'), down: () => 'ダウン（休み）', jissen: () => '実践（' + (((typeof PRACTICE !== 'undefined' && GS.last && PRACTICE.find(p => p.id === GS.last.event)) || {}).name || '') + '）の結果' };
   const dinoName = () => { try { if (typeof GS.dinoName === 'function') return GS.dinoName() || 'ティラノサウルス'; } catch (e) { } return 'ティラノサウルス'; };
   const isLastYear = () => GS.turn >= (GS.maxTurn || 6);
-  const HEAD_COL = { run: C.cyan, bite: C.red, guard: '#5b7bff', bond: '#ff5fa8', rest: '#6b7bd6', jissen: '#ff8a1f' };
+  const HEAD_COL = { run: C.cyan, bite: C.red, guard: '#5b7bff', bond: '#ff5fa8', rest: '#6b7bd6', down: '#d65a5a', jissen: '#ff8a1f' };
   const fmtMass = kg => kg >= 1000 ? (kg / 1000).toFixed(1) + 't' : (kg < 10 ? kg.toFixed(1) : Math.round(kg)) + 'kg';
   const sfx = (n, o) => { try { Snd.sfx(n, o); } catch (e) { } };
   const rexH = len => len * 0.475;      // 絵の高さ ÷ 全長(仮の絵の比率。目安)
@@ -7154,6 +7178,7 @@ const Snd = (() => {
   function lineOf(cmd, grade) {
     if (cmd === 'bond') return { expr: 'smile', text: 'いい顔、\nしてますね' };
     if (cmd === 'rest') return { expr: 'normal', text: 'よく休めました' };
+    if (cmd === 'down') return { expr: 'worry', text: '無理は\n禁物です' };
     if (grade === 'PERFECT') return { expr: 'joy', text: '完璧です！' };
     if (grade === 'GREAT') return { expr: 'smile', text: '上々の\n仕上がりです' };
     if (grade === 'BAD') return { expr: 'worry', text: '…次、\n取り返しましょう' };
@@ -7217,11 +7242,11 @@ const Snd = (() => {
       S.ty = new Typer([{ who: 'お姉さん', text: S.line.text }], { cps: 26, wait: 9 });
       S.hero = new Actor(Rex);
       // 休養は眠る・ふれあいははしゃぐ(絵が無ければ前のまま)
-      S.hero.play(r.cmd === 'rest' && (Rex.isMain || Img.has('sd_ouga/sleep')) ? 'sleep' : r.cmd === 'bond' && !Rex.isMain && Img.has('sd_ouga/frolic') ? 'frolic' : r.grade === 'BAD' ? 'idle' : 'happy');
+      S.hero.play((r.cmd === 'rest' || r.cmd === 'down') && (Rex.isMain || Img.has('sd_ouga/sleep')) ? 'sleep' : r.cmd === 'bond' && !Rex.isMain && Img.has('sd_ouga/frolic') ? 'frolic' : r.grade === 'BAD' ? 'idle' : 'happy');
       // 12-17 小さい種(1m のエオラプトルなど)が点のように小さかった。育成画面と同じ共通の物差し(全長 10m の大人を 620px)にする
       S.ppm1 = typeof adultPpm === 'function' && Rex.isMain ? adultPpm(Rex, 620) : clamp(470 / S.len0, 44, 72);
       // 伸びる能力を順に数え上げる
-      S.gk = KEYS.filter(k => r.gains[k] > 0); S.gStart = {};
+      S.gk = KEYS.filter(k => r.gains[k] > 0 || (r.cmd === 'down' && r.gains[k] < 0)); S.gStart = {};
       S.gk.forEach((k, i) => { S.gStart[k] = 0.5 + i * 0.25; pushEv(S.gStart[k], () => sfx('statup', { pitch: i })); });
       S.rankUp = {}; for (const k of KEYS) if (rankOf(r.after[k]) !== rankOf(r.before[k])) S.rankUp[k] = (S.gStart[k] || 0.5) + 0.24;
       for (const k in S.rankUp) pushEv(S.rankUp[k], () => { sfx('ui_ok'); });
@@ -7329,11 +7354,12 @@ const Snd = (() => {
     if (!S.graded) {
       const wk = Ease.outBack(clamp((t - 0.25) / 0.35));
       if (wk > 0) {
-        if (r.cmd === 'rest') {
+        if (r.cmd === 'rest' || r.cmd === 'down') {
           // (恐竜に Zzz の漫画記号は付けない・11-17「子供向けのコミカルにしないで」)
           const dS0 = Math.round(r.stamina[1] - r.stamina[0]), cu = Ease.outCubic(clamp((t - 0.5) / 0.6));
           ctx.save(); ctx.translate(300, 330); ctx.rotate(-0.06); ctx.scale(wk, wk);
-          const p = polyPath([[-150, -34], [160, -34], [146, 34], [-164, 34]]); ctx.fillStyle = '#6b7bd6'; ctx.fill(p); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke(p);
+          if (r.cmd === 'down') sfxText(ctx, 'ダウン…', 0, -96, { size: 76, rot: -0.08, fill: '#ff9a8a', stroke: INK, seed: 63 });
+          const p = polyPath([[-150, -34], [160, -34], [146, 34], [-164, 34]]); ctx.fillStyle = '#6b7bd6';   // 回復なので倒れた回も青(赤だと減ったように見える) ctx.fill(p); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke(p);
           otext(ctx, dS0 > 0 ? 'スタミナ +' + Math.round(dS0 * cu) : 'スタミナ 満タン!', 0, 2, { size: 34, fill: '#fff', stroke: INK, lw: 6, align: 'center', base: 'middle' });
           ctx.restore();
         } else {
@@ -7374,7 +7400,7 @@ const Snd = (() => {
     const mu = clamp((t - 0.95) / 0.35), mk = mu > 0 ? Ease.pop(mu) : 0;
     if (mk > 0) { ctx.save(); ctx.translate(px + 430, by + 44); ctx.scale(mk, mk); UI.moodFace(ctx, r.mood[1], 0, 0, 50, t); ctx.restore(); }
     otext(ctx, MOODS[r.mood[1]], px + 430, by + 82, { size: 14, fill: '#fff', stroke: INK, lw: 4, align: 'center', alpha: mu });
-    if (r.fatigue) {
+    if (r.fatigue && r.cmd !== 'down') {   // 倒れた回は練習していないので「伸びが落ちた」は出さない
       const fk = Ease.outBack(clamp((t - 1.1) / 0.3));
       if (fk > 0) { ctx.save(); ctx.translate(px + 40, by + 96); ctx.rotate(-0.04); ctx.scale(fk, fk); const p = polyPath([[0, -16], [300, -16], [290, 16], [-10, 16]]); ctx.fillStyle = C.red; ctx.fill(p); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(p); otext(ctx, '疲労で伸びが落ちた…', 145, 1, { size: 19, fill: '#fff', stroke: INK, lw: 4, align: 'center', base: 'middle' }); ctx.restore(); }
     }
@@ -7724,7 +7750,7 @@ const Snd = (() => {
     vtext(ctx, stg, ax, ay + 9 + m.h / 2, { size: 30, fill: INK });
     // 伸びた能力
     // 伸びた能力のタグ: コマの内側(右端から 16px 以上)に収める。収まらなければ文字を小さく
-    const lab = r.cmd === 'rest' ? 'スタミナ回復' : topGain(r), ly = b.y1 - 58;
+    const lab = r.cmd === 'rest' ? 'スタミナ回復' : r.cmd === 'down' ? 'ダウン（休み）' : topGain(r), ly = b.y1 - 58;
     const rx = Math.min(edgeAt(PANELS[i], ly, true), edgeAt(PANELS[i], ly + 34, true)) - 18;
     const lxMin = Math.max(edgeAt(PANELS[i], ly), edgeAt(PANELS[i], ly + 34)) + 16;
     let fs = 22, tw = textW(ctx, lab, fs) + 34;
@@ -8589,12 +8615,17 @@ const Snd = (() => {
   // 12-16  さん「歳で数えないのは徹底したはず」: 「この年は」をやめる(12-05 ゲーム時空: 年数を言わない)。
   //   「吹き出しが変」: 2行だと雲が縦に細長く、ふちのでこぼこが文字にかぶっていた。3行に分けて丸に近い形にする
   const NARR = '今回は、\nステーションで\nしっかり休ませた。', KSAY = 'おやすみなさい。\n……大きく\nなりましたね';
+  // 12-19 : スタミナが足りないまま練習を選ぶと倒れて、その回は休みになる(01_engine.js の Flow.choose・GS.downRate)
+  const NARR_D = '無理が\nたたって、\n倒れてしまった。', KSAY_D = 'ごめんなさい。\n無理させすぎ\nちゃいましたね。\n今回はゆっくり\n休みましょう。';   // 12-19 「ごめんなさい。無理させ過ぎちゃいましたね。というのはちょっと入れて」
+  // 倒れる動きを最後まで見せてから眠りに移る(動きの長さは種と段で違うので、絵の長さから取る)
+  const downDur = () => (Rex.anims && Rex.anims.down && Rex.anims.down.dur) || 2.0;
   Scenes.add('rest', {
     useCursor: false,
-    enter() {
+    enter(sp) {
       for (const k in R) delete R[k];
-      R.t = 0; R.g = GS.growth(); R.rex = new Actor(Rex); R.rex.play('sleep');
-      R.ty1 = new Typer([{ text: NARR }], { cps: 20 }); R.ty2 = new Typer([{ text: KSAY }], { cps: 18 });
+      R.down = !!(sp && sp.down); R.from = (sp && sp.from) || null;
+      R.t = 0; R.g = GS.growth(); R.rex = new Actor(Rex); R.rex.play(R.down ? 'down' : 'sleep', { restart: true });
+      R.ty1 = new Typer([{ text: R.down ? NARR_D : NARR }], { cps: 20 }); R.ty2 = new Typer([{ text: R.down ? KSAY_D : KSAY }], { cps: 18 });
       R.t2 = -1; R.t3 = -1; R.done = false; R.n1 = 0; R.n2 = 0;
       Engine.hints = [{ keys: ['Space'], mouse: 'L', label: 'すすむ' }];
       bgm('event');
@@ -8602,59 +8633,72 @@ const Snd = (() => {
     ai(dt) { if (R.t > 4.5 && !R._tapped) { R._tapped = true; Input.vtap('space'); } },
     update(dt) {
       R.t += dt; R.rex.update(dt);
+      if (R.down && !R.thud && R.t >= downDur() * 0.7) { R.thud = true; FX.shake(10, 0.35); sfx('hit_heavy', { vol: 0.7 }); }   // 地面に倒れこむ瞬間
+      if (R.down && !R.slept && R.t >= downDur()) { R.slept = true; R.rex.play('sleep', { restart: true, blend: 0.3 }); }
       if (R.t2o == null && R.t2 >= 0 && R.ty2.n > 0) R.t2o = R.t;   // つぶやきの1文字目が出た時刻(フキダシはここから開く)
       const ok = Input.ok() && R.t > 0.3;
       if (R.t > 0.5 && !R.ty1.full) { R.ty1.update(dt, ok); typeSnd(R, 'n1', R.ty1.n); return; }
       if (R.ty1.full && R.t2 < 0) R.t2 = R.t + (Input.auto ? 0.45 : 0.2);
       if (R.t2 >= 0 && R.t >= R.t2 && !R.ty2.full) { R.ty2.update(dt, ok); typeSnd(R, 'n2', R.ty2.n); return; }
       if (R.ty2.full && R.t3 < 0) { R.t3 = R.t; sfx('statup', { vol: 0.6 }); }
-      if (R.t3 >= 0 && !R.done && R.t - R.t3 > 0.25 && ok) { R.done = true; if (Flow.finish({ cmd: 'rest', score: 1 }) === false) { R.done = false; R._tapped = false; } }
+      if (R.t3 >= 0 && !R.done && R.t - R.t3 > 0.25 && ok) { R.done = true; if (Flow.finish(R.down ? { cmd: 'down', score: 1, from: R.from } : { cmd: 'rest', score: 1 }) === false) { R.done = false; R._tapped = false; } }
     },
     draw(ctx) {
       const t = R.t, g = R.g, camX = t * 14, Z = 1.22, FX0 = 600 + t * 9, FY0 = 450;   // ゆっくりした横移動
       const SX = x => (x - FX0) * Z + W / 2, SY = y => (y - FY0) * Z + H / 2;
       ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(Z, Z); ctx.translate(-FX0, -FY0);
-      BgRanch.draw(ctx, { t, tod: 'night', camX });
+      const tod = R.down ? 'evening' : 'night';   // 倒れた回は練習の夕方のまま
+      BgRanch.draw(ctx, { t, tod, camX });
       // 流れ星
-      const sk = seg(t, 1.1, 1.9);
+      const sk = R.down ? 0 : seg(t, 1.1, 1.9);
       if (sk > 0 && sk < 1) { const x0 = 980 - sk * 520, y0 = 70 + sk * 150; ctx.save(); ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createLinearGradient(x0, y0, x0 + 160, y0 - 46); gr.addColorStop(0, 'rgba(255,255,230,0.95)'); gr.addColorStop(1, 'rgba(255,255,230,0)'); ctx.strokeStyle = gr; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + 160, y0 - 46); ctx.stroke(); ctx.fillStyle = '#fffbe0'; ctx.fill(starPath(x0, y0, 7, 4, 0.3)); ctx.restore(); }
-      const ppm = adultPpm(Rex, 520), ox = 790, len = Rex.metrics(g).lenM * ppm, kx = ox - len * 0.55 - 30;
+      const ppm = adultPpm(Rex, 520), ox = R.down ? 750 : 790,   // 倒れた回は横たわる尾が右下の板に掛からないよう少し左へ
+        len = Rex.metrics(g).lenM * ppm, kx = ox - len * 0.55 - 30;
       // ランタンの明かり(暖色の輪)
       const lx = kx + 46, ly = GY - 14, fl = 1 + Math.sin(t * 7) * 0.03 + Math.sin(t * 13) * 0.02;
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; const gl = ctx.createRadialGradient(lx, ly, 6, lx, ly, 260 * fl); gl.addColorStop(0, 'rgba(255,190,90,0.55)'); gl.addColorStop(0.4, 'rgba(255,150,60,0.18)'); gl.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = gl; ctx.fillRect(lx - 300, ly - 300, 600, 600); ctx.restore();
       // SD の「ふたりで眠る」1枚絵が届いていればそれを、無いあいだは恐竜とお姉さんを別々に描く
-      if ((!Rex.isMain && Img.has('sd_both/sleep'))) Art.img(ctx, 'sd_both/sleep', ox - len * 0.2, GY + 8 - Math.sin(t * 1.6) * 1.5, { h: 300, ax: 0.5, ay: 1 });
+      if ((!Rex.isMain && Img.has('sd_both/sleep')) && !R.down) Art.img(ctx, 'sd_both/sleep', ox - len * 0.2, GY + 8 - Math.sin(t * 1.6) * 1.5, { h: 300, ax: 0.5, ay: 1 });
       else {
         R.rex.draw(ctx, { x: ox, y: GY, ppm, growth: g, flip: true });
-        Trainer.full(ctx, { x: kx - 6, y: GY + 10, ppm: 86, pose: 'sit', t, expr: 'smile' });
+        Trainer.full(ctx, { x: kx - 6, y: GY + 10, ppm: 86, pose: 'sit', t, expr: R.down ? 'worry' : 'smile' });
       }
       lantern(ctx, lx, ly, t);
-      BgRanch.front(ctx, { t, tod: 'night', camX });
+      BgRanch.front(ctx, { t, tod, camX });
       ctx.restore();
       vignette(ctx, 0.45);
       letterbox(ctx, Ease.outCubic(clamp(t / 0.8)), 40);
       // 寝息(SD の1枚絵のときは、絵の中の恐竜の頭のあたり)
-      const sdS = (!Rex.isMain && Img.has('sd_both/sleep')), sdX = ox - len * 0.2;
+      const sdS = (!Rex.isMain && Img.has('sd_both/sleep')) && !R.down, sdX = ox - len * 0.2;
       const hx = sdS ? SX(sdX - 90) : SX(ox - len * 0.42), hy = sdS ? SY(GY - 150) : SY(GY - len * 0.2);
       // (眠る恐竜に z の漫画記号は付けない・11-17)
-      sfxText(ctx, 'スゥ……', SX(ox + 40), SY(GY - len * 0.42 - 10), { size: 34, fill: '#dfe9ff', rot: -0.06, alpha: 0.6 * clamp((t - 0.6) / 0.8), seed: 9, stroke2: null });
+      if (R.down && !R.slept && t > downDur() * 0.7) sfxText(ctx, 'ドサッ', SX(ox + 40), SY(GY - len * 0.42 - 10), { size: 58, fill: '#ffffff', rot: -0.1, alpha: clamp((t - downDur() * 0.7) / 0.12), seed: 7 });
+      //   倒れた回の寝息は、横たわった頭のすぐ右上に濃く出す(扉の下に溶けて、だれの音かわからなかった)
+      if (R.down) sfxText(ctx, 'スゥ……', hx + 70, hy - 60, { size: 34, fill: '#ffffff', rot: -0.06, alpha: 0.9 * clamp((t - downDur()) / 0.8), seed: 9 });
+      else sfxText(ctx, 'スゥ……', SX(ox + 40), SY(GY - len * 0.42 - 10), { size: 34, fill: '#dfe9ff', rot: -0.06, alpha: 0.6 * clamp((t - 0.6) / 0.8), seed: 9, stroke2: null });
       // 語り(縦書きの箱)
-      if (t > 0.4) sayV(ctx, NARR, R.ty1.n, 1150, 250, { k: clamp((t - 0.4) / 0.25), type: 'box', size: 27, fill: '#fffaf0', font: FONT.min, weight: 700, seed: 2, shadow: rgba('#000', 0.4) });
+      if (t > 0.4) sayV(ctx, R.down ? NARR_D : NARR, R.ty1.n, 1150, 250, { k: clamp((t - 0.4) / 0.25), type: 'box', size: 27, fill: '#fffaf0', font: FONT.min, weight: 700, seed: 2, shadow: rgba('#000', 0.4) });
       // お姉さんのつぶやき
       const tailP = sdS ? [SX(sdX + 70), SY(GY - 250)] : [SX(kx) + 6, SY(GY - 120)];   // お姉さんの頭へ
       //   r3: 中身の無い雲だけが先に出ないよう、1文字目が出てから開く
-      if (R.t2o != null) sayV(ctx, KSAY, Math.max(1, R.ty2.n), SX(kx) - 10, 250, { k: clamp((t - R.t2o) / 0.25), type: 'think', size: 22, tail: tailP, seed: 4, shadow: rgba('#000', 0.35) });
+      //   12-19 倒れた回は、恐竜に話しかける声なので考えの雲ではなく話す吹き出し(楕円・しっぽはお姉さんの口へ)。お姉さんの左上に置き、頭の上へ縦に長く伸ばさない
+      if (R.t2o != null && R.down) sayV(ctx, KSAY_D, Math.max(1, R.ty2.n), SX(kx) - 175, 290, { k: clamp((t - R.t2o) / 0.25), size: 23, tail: [SX(kx) - 40, SY(GY - 100)], seed: 4, shadow: rgba('#000', 0.35) });
+      else if (R.t2o != null) sayV(ctx, KSAY, Math.max(1, R.ty2.n), SX(kx) - 10, 250, { k: clamp((t - R.t2o) / 0.25), type: 'think', size: 22, tail: tailP, seed: 4, shadow: rgba('#000', 0.35) });
       // スタミナ +55 / やる気 ↑
       if (R.t3 >= 0) {
         const u = t - R.t3;
-        for (let i = 0; i < 2; i++) {
+        // 倒れた回は 3 枚目に「能力 −2」。やる気は下がる(矢印を下向き・灰色)
+        const n = R.down ? 3 : 2, y0 = R.down ? 484 : 548;
+        for (let i = 0; i < n; i++) {
           const k = clamp((u - i * 0.25) / 0.5); if (k <= 0) continue;
-          const y = 548 + i * 64 - (1 - Ease.outCubic(k)) * 12;
+          const y = y0 + i * 64 - (1 - Ease.outCubic(k)) * 12;
           ctx.save(); ctx.globalAlpha = k;
-          UI.panel(ctx, 960, y - 24, 280, 48, { skew: 12, fill: rgba(PAL.ui.dark, 0.85), line: '#cfd8ff', lw: 3, shadow: null });
-          UI.icon(ctx, i ? 'mood' : 'stamina', 994, y, 32, { color: i ? PAL.ui.yellow : PAL.ui.cyan });
-          otext(ctx, i ? 'やる気' : 'スタミナ', 1020, y + 9, { size: 24, fill: '#fff' });
-          if (i) UI.icon(ctx, 'up', 1196, y, 30, { color: PAL.ui.yellow }); else UI.number(ctx, -CMDS.rest.cost, 1210, y + 16, { size: 40, sign: true, fill: '#bff3ff', align: 'right' });
+          UI.panel(ctx, 960, y - 24, 280, 48, { skew: 12, fill: rgba(PAL.ui.dark, 0.85), line: i === 2 ? '#ff9a8a' : '#cfd8ff', lw: 3, shadow: null });
+          if (i < 2) UI.icon(ctx, i ? 'mood' : 'stamina', 994, y, 32, { color: i ? PAL.ui.yellow : PAL.ui.cyan });
+          otext(ctx, i === 2 ? '能力（4つ）' : i ? 'やる気' : 'スタミナ', i === 2 ? 984 : 1020, y + 9, { size: 24, fill: '#fff' });
+          if (i === 2) UI.number(ctx, -DOWN_LOSS, 1210, y + 16, { size: 40, sign: true, fill: '#ff9a8a', align: 'right' });
+          else if (i) { if (R.down) { ctx.save(); ctx.translate(1196, y); ctx.rotate(Math.PI); UI.icon(ctx, 'up', 0, 0, 30, { color: PAL.ui.gray || '#9aa0b4' }); ctx.restore(); } else UI.icon(ctx, 'up', 1196, y, 30, { color: PAL.ui.yellow }); }
+          else UI.number(ctx, -CMDS.rest.cost, 1210, y + 16, { size: 40, sign: true, fill: '#bff3ff', align: 'right' });
           ctx.restore();
         }
       }
