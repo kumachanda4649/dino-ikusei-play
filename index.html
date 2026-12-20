@@ -3014,7 +3014,9 @@ const LiveAnim = (() => {
   // 使う帯か: 段階の帯（名前が _g1_m・_g2_m）で、コマを引き伸ばして流す物
   const applies = (key, m) => mode !== 'old' && /_g[12]_m$/.test(key) && (m.n || 1) > 1 && (m.step || 1) > 1;
   // f = 帯のコマ位置（小数。整数部が今の絵、小数部がその絵の中の進み）。loop = 最後の絵から最初へつなぐか
-  function draw(ctx, key, im, m, f, loop, gx, gy) {
+  const springs = new Map();
+  function draw(ctx, key, im, m, f, loop, gx, gy, sk) {
+    sk = sk || key;
     const rig = rigOf(key, im, m); if (!rig) return false;
     const n = rig.n, i = Math.max(0, Math.min(n - 1, Math.floor(f))), p = Math.max(0, Math.min(1, f - i));
     const j = i < n - 1 ? i + 1 : (loop ? 0 : i);
@@ -3030,6 +3032,19 @@ const LiveAnim = (() => {
     const t = performance.now() / 1000, br = Math.sin(t * 2.6), A = rig.L * 0.006;
     const sway = Math.sin(t * 1.9 + 1.1) * 0.010 + Math.sin(t * 4.9) * 0.004, wag = Math.sin(t * 2.1 + 0.4) * 0.018;
     const FI = rig.frames[i], FJ = rig.frames[j];
+    // しっぽと頭のバネ（試作ページの最初の版と同じ）。体が動くと、慣性で遅れてしなる。恐竜ごと(sk)に続きを覚えておく
+    let st = springs.get(sk); if (!st) { st = { hx: 0, hy: 0, hvx: 0, hvy: 0, t0: 0, t0v: 0, t1: 0, t1v: 0, prev: null, pv: [0, 0], last: t }; springs.set(sk, st); if (springs.size > 30) springs.delete(springs.keys().next().value); }
+    let dt = t - st.last; st.last = t; if (!(dt > 0) || dt > 0.25) { dt = 0; st.prev = null; } dt = Math.min(dt, 0.05);
+    const P = [FI.C.body[0] + (FJ.C.body[0] - FI.C.body[0]) * S.body, FI.C.body[1] + (FJ.C.body[1] - FI.C.body[1]) * S.body];
+    let acc = [0, 0];
+    if (st.prev && dt > 0) { const v = [(P[0] - st.prev[0]) / dt, (P[1] - st.prev[1]) / dt]; acc = [(v[0] - st.pv[0]) / dt, (v[1] - st.pv[1]) / dt]; st.pv = v; } else st.pv = [0, 0];
+    st.prev = P; acc = acc.map(a => Math.max(-4000, Math.min(4000, a)));
+    if (dt > 0) {
+      const step = (x, v, w, z, f) => { const a = -w * w * x - 2 * z * w * v + f; v += a * dt; return [x + v * dt, v]; };
+      [st.hx, st.hvx] = step(st.hx, st.hvx, 13, 0.32, -acc[0] * 0.55); [st.hy, st.hvy] = step(st.hy, st.hvy, 13, 0.32, -acc[1] * 0.55);
+      [st.t0, st.t0v] = step(st.t0, st.t0v, 9, 0.28, acc[1] * 0.0009 - acc[0] * 0.0004 * rig.dir); [st.t1, st.t1v] = step(st.t1, st.t1v, 12, 0.45, (st.t0 - st.t1) * 120);
+      st.hx = Math.max(-12, Math.min(12, st.hx)); st.hy = Math.max(-12, Math.min(12, st.hy)); st.t0 = Math.max(-0.12, Math.min(0.12, st.t0)); st.t1 = Math.max(-0.15, Math.min(0.15, st.t1));
+    }
     for (const r of ['tail', 'body', 'head']) {
       const s = S[r]; let dx, dy, dA = 0;
       const kp = r === 'head' ? 'neck' : 'tail';
@@ -3040,8 +3055,8 @@ const LiveAnim = (() => {
         g.save(); g.globalAlpha = al; g.translate(ox, oy);
         if (rot && r !== 'body') { const q = F[kp]; g.translate(q[0], q[1]); g.rotate(rot); g.translate(-q[0], -q[1]); }
         if (r === 'body') g.translate(0, -A * 0.6 * br);
-        if (r === 'head') { g.translate(0, -A * br); const q = F.neck; g.translate(q[0], q[1]); g.rotate(rig.dir * (sway + br * 0.006)); g.translate(-q[0], -q[1]); }
-        if (r === 'tail') { g.translate(0, -A * 0.3 * br); const q = F.tail; g.translate(q[0], q[1]); g.rotate(-rig.dir * wag); g.translate(-q[0], -q[1]); }
+        if (r === 'head') { g.translate(st.hx, st.hy - A * br); const q = F.neck; g.translate(q[0], q[1]); g.rotate(rig.dir * (sway + br * 0.006)); g.translate(-q[0], -q[1]); }
+        if (r === 'tail') { g.translate(0, -A * 0.3 * br); const q = F.tail; g.translate(q[0], q[1]); g.rotate(-rig.dir * (st.t1 + wag)); g.translate(-q[0], -q[1]); }
         g.drawImage(F.lay[r], 0, 0);
         g.restore();
       }
@@ -3115,7 +3130,7 @@ function _makeDino(cfg) {
     if (o.alpha != null) ctx.globalAlpha *= o.alpha;
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     if (o.tint && o.tint.a > 0) ctx.drawImage(Art.tinted(im, sx, sy, fw, fh, o.tint.color || '#fff', o.tint.a), 0, 0, fw, fh, -rig.gx, -rig.gy, fw, fh);
-    else if (!(LiveAnim.applies(p.src, m) && LiveAnim.draw(ctx, p.src, im, m, clamp(p.f, 0, (m.n || 1) - 1e-6), p.loop, rig.gx, rig.gy))) ctx.drawImage(im, sx, sy, fw, fh, -rig.gx, -rig.gy, fw, fh);
+    else if (!(LiveAnim.applies(p.src, m) && LiveAnim.draw(ctx, p.src, im, m, clamp(p.f, 0, (m.n || 1) - 1e-6), p.loop, rig.gx, rig.gy, cfg.base + (o.flip ? '<' : '>') + Math.round(x / 200)))) ctx.drawImage(im, sx, sy, fw, fh, -rig.gx, -rig.gy, fw, fh);
     ctx.restore();
     // 目印の点(画面の座標・おおよそ)。回転は小さいので無視する
     const bb = (m.bb && m.bb[fi]) || [0, 0, fw, fh], bw = bb[2] - bb[0], bh = bb[3] - bb[1];
