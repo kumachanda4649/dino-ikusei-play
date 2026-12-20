@@ -2958,116 +2958,6 @@ const Art = (() => {
   return { img, cover, tinted, has: k => Img.has(k) };
 })();
 
-// ---------- 段階の帯（幼体・若い個体の8コマ）を生きて見せる（12-20 試し） ----------
-// 12-20「少ない静止画をうまく見せる…試しに作ってみてください」→ 試作ページを見て「一番最初のやつでいい」「とりあえずこれでゲーム作ってみてください」。
-//   やり方: 絵を「しっぽ・胴・頭」に境目をぼかして分け、次の絵へは短く重ね合わせながら移す（胴が先・頭・しっぽの順に遅れる）。
-//   重ねるあいだ、胴は重心のずれだけ、頭・しっぽは付け根のずれと向きの差だけ動かして、二重に見えにくくする。止まっているあいだは息で上下・頭が小さくゆれる。
-//   回転と平行移動だけ（縦横別の倍率にはしない）。
-//   切り替え: URL に ?anim=old（今までの8コマ）/ ?anim=cut（重ねない版）/ ?anim=fade（既定）。選んだ物は覚えておく。
-const LiveAnim = (() => {
-  let mode = 'fade';
-  try {
-    const q = new URLSearchParams(location.search).get('anim');
-    if (q === 'old' || q === 'fade' || q === 'cut') { mode = q; localStorage.setItem('dinoAnim', q); }
-    else { const s = localStorage.getItem('dinoAnim'); if (s === 'old' || s === 'fade' || s === 'cut') mode = s; }
-  } catch (e) { }
-  const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
-  const cache = new Map(), PAD = 24;
-  let off = null;
-  function build(key, im, m) {
-    const fw = m.fw, fh = m.fh, n = m.n, cols = m.cols || n;
-    const work = document.createElement('canvas'); work.width = fw; work.height = fh; const wg = work.getContext('2d', { willReadFrequently: true });
-    const alphas = [];
-    for (let k = 0; k < n; k++) { wg.clearRect(0, 0, fw, fh); wg.drawImage(im, (k % cols) * fw, Math.floor(k / cols) * fh, fw, fh, 0, 0, fw, fh); alphas.push(wg.getImageData(0, 0, fw, fh)); }
-    let x0 = 1e9, x1 = -1e9, yTop = 1e9;
-    for (const id of alphas) { const a = id.data; for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) if (a[(y * fw + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < yTop) yTop = y; } }
-    if (!(x1 > x0)) return null;
-    const L = x1 - x0, R = (m.rig || {}).facing !== 'left', X = f => R ? x1 - f * L : x0 + f * L;
-    const hA = X(0.44), hB = X(0.30), tA = X(0.62), tB = X(0.76), gy = (m.rig || {}).gy || fh;
-    const wH = x => sm((x - hA) / (hB - hA)), wT = x => sm((x - tA) / (tB - tA));
-    const W = (r, x) => { const h = wH(x), t = wT(x); return r === 'head' ? h : r === 'tail' ? t : Math.max(0, 1 - h - t); };
-    const frames = [];
-    for (let k = 0; k < n; k++) {
-      const src = alphas[k].data, lay = {}, C = {};
-      for (const r of ['tail', 'body', 'head']) {
-        const c = document.createElement('canvas'); c.width = fw; c.height = fh;
-        const id = new ImageData(new Uint8ClampedArray(src), fw, fh), p = id.data;
-        let s = 0, sx = 0, sy = 0;
-        for (let x = 0; x < fw; x++) {
-          const w = W(r, x);
-          for (let y = 0; y < fh; y++) { const o = (y * fw + x) * 4 + 3, al = p[o]; p[o] = al * w; if (al > 40 && w > 0) { s += w; sx += w * x; sy += w * y; } }
-        }
-        c.getContext('2d').putImageData(id, 0, 0); lay[r] = c; C[r] = s > 0 ? [sx / s, sy / s] : [fw / 2, gy];
-      }
-      const colY = xc => { let s = 0, sy = 0; for (let y = 0; y < fh; y++) for (let x = Math.round(xc) - 3; x <= Math.round(xc) + 3; x++) { if (x < 0 || x >= fw) continue; if (src[(y * fw + x) * 4 + 3] > 40) { s++; sy += y; } } return s ? sy / s : gy * 0.6; };
-      const nk = [(hA + hB) / 2, 0], tk = [(tA + tB) / 2, 0]; nk[1] = colY(nk[0]); tk[1] = colY(tk[0]);
-      frames.push({ lay, C, neck: nk, tail: tk, aH: Math.atan2(C.head[1] - nk[1], C.head[0] - nk[0]), aT: Math.atan2(C.tail[1] - tk[1], C.tail[0] - tk[0]) });
-    }
-    return { frames, L, dir: R ? 1 : -1, fw, fh, n };
-  }
-  function rigOf(key, im, m) {
-    if (cache.has(key)) return cache.get(key);
-    let r = null; try { r = build(key, im, m); } catch (e) { r = null; }
-    cache.set(key, r); if (cache.size > 40) cache.delete(cache.keys().next().value);
-    return r;
-  }
-  // 使う帯か: 段階の帯（名前が _g1_m・_g2_m）で、コマを引き伸ばして流す物
-  const applies = (key, m) => mode !== 'old' && /_g[12]_m$/.test(key) && (m.n || 1) > 1 && (m.step || 1) > 1;
-  // f = 帯のコマ位置（小数。整数部が今の絵、小数部がその絵の中の進み）。loop = 最後の絵から最初へつなぐか
-  const springs = new Map();
-  function draw(ctx, key, im, m, f, loop, gx, gy, sk) {
-    sk = sk || key;
-    const rig = rigOf(key, im, m); if (!rig) return false;
-    const n = rig.n, i = Math.max(0, Math.min(n - 1, Math.floor(f))), p = Math.max(0, Math.min(1, f - i));
-    const j = i < n - 1 ? i + 1 : (loop ? 0 : i);
-    const hold = (m.step || 1) / 15, len = Math.min(0.13, hold * 0.45) / hold, lag = Math.min(0.045, hold * 0.12) / hold;
-    const tl = 1 - p, S = {};
-    if (mode === 'fade' && j !== i) { S.body = sm((len + 2 * lag - tl) / len); S.head = sm((len + lag - tl) / len); S.tail = sm((len - tl) / len); }
-    else S.body = S.head = S.tail = 0;
-    const W = rig.fw + PAD * 2, H = rig.fh + PAD * 2;
-    if (!off) off = document.createElement('canvas');
-    if (off.width < W || off.height < H) { off.width = Math.max(off.width, W); off.height = Math.max(off.height, H); }
-    const g = off.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H);
-    g.translate(PAD, PAD); g.globalCompositeOperation = 'lighter';
-    const t = performance.now() / 1000, br = Math.sin(t * 2.6), A = rig.L * 0.006;
-    const sway = Math.sin(t * 1.9 + 1.1) * 0.010 + Math.sin(t * 4.9) * 0.004, wag = Math.sin(t * 2.1 + 0.4) * 0.018;
-    const FI = rig.frames[i], FJ = rig.frames[j];
-    // しっぽと頭のバネ（試作ページの最初の版と同じ）。体が動くと、慣性で遅れてしなる。恐竜ごと(sk)に続きを覚えておく
-    let st = springs.get(sk); if (!st) { st = { hx: 0, hy: 0, hvx: 0, hvy: 0, t0: 0, t0v: 0, t1: 0, t1v: 0, prev: null, pv: [0, 0], last: t }; springs.set(sk, st); if (springs.size > 30) springs.delete(springs.keys().next().value); }
-    let dt = t - st.last; st.last = t; if (!(dt > 0) || dt > 0.25) { dt = 0; st.prev = null; } dt = Math.min(dt, 0.05);
-    const P = [FI.C.body[0] + (FJ.C.body[0] - FI.C.body[0]) * S.body, FI.C.body[1] + (FJ.C.body[1] - FI.C.body[1]) * S.body];
-    let acc = [0, 0];
-    if (st.prev && dt > 0) { const v = [(P[0] - st.prev[0]) / dt, (P[1] - st.prev[1]) / dt]; acc = [(v[0] - st.pv[0]) / dt, (v[1] - st.pv[1]) / dt]; st.pv = v; } else st.pv = [0, 0];
-    st.prev = P; acc = acc.map(a => Math.max(-4000, Math.min(4000, a)));
-    if (dt > 0) {
-      const step = (x, v, w, z, f) => { const a = -w * w * x - 2 * z * w * v + f; v += a * dt; return [x + v * dt, v]; };
-      [st.hx, st.hvx] = step(st.hx, st.hvx, 13, 0.32, -acc[0] * 0.55); [st.hy, st.hvy] = step(st.hy, st.hvy, 13, 0.32, -acc[1] * 0.55);
-      [st.t0, st.t0v] = step(st.t0, st.t0v, 9, 0.28, acc[1] * 0.0009 - acc[0] * 0.0004 * rig.dir); [st.t1, st.t1v] = step(st.t1, st.t1v, 12, 0.45, (st.t0 - st.t1) * 120);
-      st.hx = Math.max(-12, Math.min(12, st.hx)); st.hy = Math.max(-12, Math.min(12, st.hy)); st.t0 = Math.max(-0.12, Math.min(0.12, st.t0)); st.t1 = Math.max(-0.15, Math.min(0.15, st.t1));
-    }
-    for (const r of ['tail', 'body', 'head']) {
-      const s = S[r]; let dx, dy, dA = 0;
-      const kp = r === 'head' ? 'neck' : 'tail';
-      if (r === 'body') { dx = FJ.C.body[0] - FI.C.body[0]; dy = FJ.C.body[1] - FI.C.body[1]; }
-      else { dx = FJ[kp][0] - FI[kp][0]; dy = FJ[kp][1] - FI[kp][1]; dA = r === 'head' ? FJ.aH - FI.aH : FJ.aT - FI.aT; dA = Math.atan2(Math.sin(dA), Math.cos(dA)); }
-      for (const [F, al, ox, oy, rot] of [[FI, 1 - s, dx * s, dy * s, dA * s], [FJ, s, -dx * (1 - s), -dy * (1 - s), -dA * (1 - s)]]) {
-        if (al <= 0.001) continue;
-        g.save(); g.globalAlpha = al; g.translate(ox, oy);
-        if (rot && r !== 'body') { const q = F[kp]; g.translate(q[0], q[1]); g.rotate(rot); g.translate(-q[0], -q[1]); }
-        if (r === 'body') g.translate(0, -A * 0.6 * br);
-        if (r === 'head') { g.translate(st.hx, st.hy - A * br); const q = F.neck; g.translate(q[0], q[1]); g.rotate(rig.dir * (sway + br * 0.006)); g.translate(-q[0], -q[1]); }
-        if (r === 'tail') { g.translate(0, -A * 0.3 * br); const q = F.tail; g.translate(q[0], q[1]); g.rotate(-rig.dir * (st.t1 + wag)); g.translate(-q[0], -q[1]); }
-        g.drawImage(F.lay[r], 0, 0);
-        g.restore();
-      }
-    }
-    g.globalCompositeOperation = 'source-over'; g.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(off, 0, 0, W, H, -gx - PAD, -gy - PAD, W, H);
-    return true;
-  }
-  return { get mode() { return mode; }, applies, draw, continuous: () => mode !== 'old' };
-})();
-
 // ---------- 恐竜(SD の絵で動かす役者) ----------
 // cfg = { base:'sd_ouga', lenM(g), hipM(g), anims:{ 名前:{ dur, loop, hit, next, src:[使う絵の候補(先にある物を使う)], grow(成長で絵を替える), make(u, t, c) → { f, src, dx, dy, rot, sx, sy } } } }
 //   絵は base/候補。1枚絵(n=1)もコマの帯も同じ形(meta の fw/fh/n/cols/bb/rig)。make が src を返すと、その時刻だけ別の絵を使う(例: 噛む前の構え)。
@@ -3089,7 +2979,7 @@ function _makeDino(cfg) {
   function pose(name, t, o) {
     const a = cfg.anims[name] || cfg.anims.idle, src = srcOf(a, o), s = S(src), own = src === a.src[0] || (a.grow && /^grow/.test(src));
     const u = a.loop ? fract(t / a.dur) : clamp(t / a.dur);
-    const p = { src: cfg.base + '/' + src, f: 0, dx: 0, dy: 0, rot: 0, sx: 1, sy: 1, loop: !!a.loop };
+    const p = { src: cfg.base + '/' + src, f: 0, dx: 0, dy: 0, rot: 0, sx: 1, sy: 1 };
     const c = { s, own, src, has, S, hit: a.hit != null ? a.hit / a.dur : 0.4 };
     const q = a.make ? a.make(u, t, c) : null;
     if (q) { Object.assign(p, q); if (q.src) p.src = has(q.src) ? cfg.base + '/' + q.src : cfg.base + '/' + src; }
@@ -3130,7 +3020,7 @@ function _makeDino(cfg) {
     if (o.alpha != null) ctx.globalAlpha *= o.alpha;
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     if (o.tint && o.tint.a > 0) ctx.drawImage(Art.tinted(im, sx, sy, fw, fh, o.tint.color || '#fff', o.tint.a), 0, 0, fw, fh, -rig.gx, -rig.gy, fw, fh);
-    else if (!(LiveAnim.applies(p.src, m) && LiveAnim.draw(ctx, p.src, im, m, clamp(p.f, 0, (m.n || 1) - 1e-6), p.loop, rig.gx, rig.gy, cfg.base + (o.flip ? '<' : '>') + Math.round(x / 200)))) ctx.drawImage(im, sx, sy, fw, fh, -rig.gx, -rig.gy, fw, fh);
+    else ctx.drawImage(im, sx, sy, fw, fh, -rig.gx, -rig.gy, fw, fh);
     ctx.restore();
     // 目印の点(画面の座標・おおよそ)。回転は小さいので無視する
     const bb = (m.bb && m.bb[fi]) || [0, 0, fw, fh], bw = bb[2] - bb[0], bh = bb[3] - bb[1];
@@ -3231,8 +3121,7 @@ function _mainDino(key, role) {
   const SIZE = { sp_triceratops: [() => 8.6, () => 2.6], sp_tyrannosaurus: [g => lerp(6.5, 11.6, g), g => lerp(2.0, 3.5, g)], sp_ankylosaurus: [g => lerp(4.5, 7.5, g), g => lerp(1.2, 1.9, g)], sp_velociraptorr: [g => lerp(1.4, 2.0, g), g => lerp(0.45, 0.6, g)] }[key] || _sizeOf(key);
   // 噛む・突く: 頭がいちばん前へ出たコマ＝当たり
   const reach = n => { const m = M(n), right = (m.rig || {}).facing === 'right'; let bi = 0, bx = right ? -1e9 : 1e9; (m.bb || []).forEach((b, i) => { const x = right ? b[2] : b[0]; if (right ? x > bx : x < bx) { bx = x; bi = i; } }); return bi * (m.step || 1); };
-  // 12-20 段階の帯を生きて見せる試し(LiveAnim)のときは、コマ位置を小数のまま渡す（絵の中の進みで重ね合わせる。描く絵は切り捨てで同じ）
-  const loopA = (n, o = {}) => ({ dur: sec(n), loop: true, src: [n + '_m'], make: u => ({ f: LiveAnim.continuous() ? (u * N(n)) % N(n) : Math.floor(u * N(n)) % N(n) }), ...o });
+  const loopA = (n, o = {}) => ({ dur: sec(n), loop: true, src: [n + '_m'], make: u => ({ f: Math.floor(u * N(n)) % N(n) }), ...o });
   const once = (n, a, b, o = {}) => ({ dur: Math.max(0.2, (b - a) / 15), loop: false, src: [n + '_m'], make: u => ({ f: a + (b - a) * u }), ...o });   // 元のコマ a→b を実速で
   // 得意の攻撃(本編の通常攻撃の3つ＝咬 かみつく / 衝 たいあたり / 裂 ひっかく)。丸太はこの動きで壊す(11-18「得意なので丸太壊す感じに」)
   //   本編に種ごとの得意の表は無い → 決め方: 表 ATK_STYLE に書いた種はそれ。無ければ 草食＝衝(突進) / 肉食で爪の動きがある＝裂 / 肉食＝咬
@@ -14064,8 +13953,8 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
   const p6 = ['bite', 'idle', 'run', 'roar'];
 })();
 
-// 12-20 「まだデバッグ段階なので恐竜を選べるようにしといてください」: 画面の左下に、育てる恐竜と、幼体・若い個体の見せ方を選ぶ欄を出す。
-//   選ぶと URL の ?egg=・?anim= を替えて読み直す（種の絵は読み込みのときに決まるため）。
+// 12-20 「まだデバッグ段階なので恐竜を選べるようにしといてください」: 画面の左下に、育てる恐竜を選ぶ欄を出す。
+//   選ぶと URL の ?egg= を替えて読み直す（種の絵は読み込みのときに決まるため）。
 (() => {
   if (typeof document === 'undefined') return;
   const mk = () => {
@@ -14076,12 +13965,12 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     const sel = (opts, cur) => { const s = document.createElement('select'); s.style.cssText = 'font-size:13px;max-width:46vw'; for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; if (v === cur) o.selected = true; s.append(o); } return s; };
     const cur = window.ASSET_MAIN_RT || (typeof ASSET_MAIN === 'string' ? ASSET_MAIN : '');
     const sp = sel(A.slice().sort((a, b) => name(a).localeCompare(name(b), 'ja')).map(k => [k, name(k)]), cur);
-    const an = sel([['fade', '幼体の見せ方：重ね合わせ'], ['cut', '幼体の見せ方：重ねない'], ['old', '幼体の見せ方：今までの8コマ']], typeof LiveAnim === 'object' ? LiveAnim.mode : 'fade');
-    const go = () => { const q = new URLSearchParams(location.search); q.set('egg', sp.value); q.set('anim', an.value); location.search = q.toString(); };
-    sp.onchange = go; an.onchange = go;
-    for (const el of [box, sp, an]) for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) el.addEventListener(ev, e => e.stopPropagation());
+    // 12-20 「2D ライブみたいなやつはやめて元に戻して」: 幼体の見せ方の切り替えは外した（見せ方は元の8コマだけ）
+    const go = () => { const q = new URLSearchParams(location.search); q.set('egg', sp.value); q.delete('anim'); location.search = q.toString(); };
+    sp.onchange = go;
+    for (const el of [box, sp]) for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) el.addEventListener(ev, e => e.stopPropagation());
     const lab = document.createElement('span'); lab.textContent = '恐竜：';
-    box.append(lab, sp, an); document.body.append(box);
+    box.append(lab, sp); document.body.append(box);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mk); else mk();
 })();
