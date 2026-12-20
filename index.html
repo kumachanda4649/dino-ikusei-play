@@ -2958,6 +2958,14 @@ const Art = (() => {
   return { img, cover, tinted, has: k => Img.has(k) };
 })();
 
+// 恐竜の見せ方（12-20 デバッグ用）: 'anim' = 元の8コマ・コマの帯で動かす（既定）/ 'still' = アニメーションなし（止め絵）。
+//   遊んでいる最中に左下の欄(95_debug.js)で切り替えられる。選んだ物は localStorage dinoView に残る
+const DinoView = (() => {
+  let mode = 'anim';
+  try { const s = localStorage.getItem('dinoView'); if (s === 'still' || s === 'anim') mode = s; } catch (e) { }
+  return { get mode() { return mode; }, get still() { return mode === 'still'; }, set(m) { mode = m === 'still' ? 'still' : 'anim'; try { localStorage.setItem('dinoView', mode); } catch (e) { } } };
+})();
+
 // ---------- 恐竜(SD の絵で動かす役者) ----------
 // cfg = { base:'sd_ouga', lenM(g), hipM(g), anims:{ 名前:{ dur, loop, hit, next, src:[使う絵の候補(先にある物を使う)], grow(成長で絵を替える), make(u, t, c) → { f, src, dx, dy, rot, sx, sy } } } }
 //   絵は base/候補。1枚絵(n=1)もコマの帯も同じ形(meta の fw/fh/n/cols/bb/rig)。make が src を返すと、その時刻だけ別の絵を使う(例: 噛む前の構え)。
@@ -2978,7 +2986,10 @@ function _makeDino(cfg) {
   const S = key => { const m = Img.meta(cfg.base + '/' + key); return { n: m.n || 1, fps: m.fps || 8, m }; };
   function pose(name, t, o) {
     const a = cfg.anims[name] || cfg.anims.idle, src = srcOf(a, o), s = S(src), own = src === a.src[0] || (a.grow && /^grow/.test(src));
-    const u = a.loop ? fract(t / a.dur) : clamp(t / a.dur);
+    let u = a.loop ? fract(t / a.dur) : clamp(t / a.dur);
+    // 12-20 「もうアニメーションあんまりしなくていい」「その最中でもその見せ方変えれるように…アニメーション切ったやり方も」:
+    //   止め絵のとき(DinoView.still)は、どの動きもその動きの代表の1コマで止める（くり返す動き＝最初のコマ・1回の動き＝当たりの瞬間か半ばすぎ）
+    if (typeof DinoView === 'object' && DinoView.still) { u = a.loop ? 0 : (a.hit != null ? clamp(a.hit / a.dur) : 0.55); t = u * a.dur; }
     const p = { src: cfg.base + '/' + src, f: 0, dx: 0, dy: 0, rot: 0, sx: 1, sy: 1 };
     const c = { s, own, src, has, S, hit: a.hit != null ? a.hit / a.dur : 0.4 };
     const q = a.make ? a.make(u, t, c) : null;
@@ -13968,9 +13979,12 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     // 12-20 「2D ライブみたいなやつはやめて元に戻して」: 幼体の見せ方の切り替えは外した（見せ方は元の8コマだけ）
     const go = () => { const q = new URLSearchParams(location.search); q.set('egg', sp.value); q.delete('anim'); location.search = q.toString(); };
     sp.onchange = go;
-    for (const el of [box, sp]) for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) el.addEventListener(ev, e => e.stopPropagation());
+    // 12-20 「その最中でもその見せ方変えれるように…アニメーション切ったやり方も」: 見せ方は読み直さずにその場で替わる
+    const vw = sel([['anim', '動き：元の8コマ'], ['still', '動き：アニメーションなし']], typeof DinoView === 'object' ? DinoView.mode : 'anim');
+    vw.onchange = () => { if (typeof DinoView === 'object') DinoView.set(vw.value); vw.blur(); };
+    for (const el of [box, sp, vw]) for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) el.addEventListener(ev, e => e.stopPropagation());
     const lab = document.createElement('span'); lab.textContent = '恐竜：';
-    box.append(lab, sp); document.body.append(box);
+    box.append(lab, sp, vw); document.body.append(box);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mk); else mk();
 })();
