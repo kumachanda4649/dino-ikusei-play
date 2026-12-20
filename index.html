@@ -8,7 +8,7 @@
 html,body{margin:0;height:100%;background:#0d0a14;overflow:hidden;overscroll-behavior:none;touch-action:none}
 canvas{display:block;position:fixed;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;left:50%;top:50%;transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
 </style>
-<script>(function(){var A=["sp_albertosaurus","sp_allocentrosaurusr","sp_allosaurus","sp_amargasaurus","sp_ankylosaurus","sp_archaeopteryx","sp_brachiosaurus","sp_carnotaurus","sp_compsognathusr","sp_dilophosaurus","sp_dimetrodonr","sp_eoraptor","sp_euoplocephalusr","sp_gigantoraptor","sp_gigantspinosaurus","sp_hypsilophodon","sp_iguanodonr","sp_ornitholestes","sp_pachycephalosaurusr","sp_protoceratopsr","sp_suchomimus","sp_triceratops","sp_troodonr","sp_tyrannosaurus","sp_velociraptorr"],D="sp_tyrannosaurus",R=["sp_triceratops","sp_ankylosaurus","sp_pachycephalosaurusr","sp_brachiosaurus","sp_velociraptorr","sp_allosaurus","sp_dimetrodonr","sp_suchomimus"],e=null;try{e=new URLSearchParams(location.search).get("egg")}catch(x){}var m=(e&&A.indexOf(e)>=0)?e:D;window.ASSET_MAIN_RT=m;var L=[m].concat(R),s={};for(var i=0;i<L.length;i++){var k=L[i];if(!k||s[k]||A.indexOf(k)<0)continue;s[k]=1;document.write('<script src="species/'+k+'.js"><\/script>');}})();</script>
+<script>(function(){var A=["sp_albertosaurus","sp_allocentrosaurusr","sp_allosaurus","sp_amargasaurus","sp_ankylosaurus","sp_archaeopteryx","sp_brachiosaurus","sp_carnotaurus","sp_compsognathusr","sp_dilophosaurus","sp_dimetrodonr","sp_eoraptor","sp_euoplocephalusr","sp_gigantoraptor","sp_gigantspinosaurus","sp_hypsilophodon","sp_iguanodonr","sp_ornitholestes","sp_pachycephalosaurusr","sp_protoceratopsr","sp_suchomimus","sp_triceratops","sp_troodonr","sp_tyrannosaurus","sp_velociraptorr"],D="sp_tyrannosaurus",R=["sp_triceratops","sp_ankylosaurus","sp_pachycephalosaurusr","sp_brachiosaurus","sp_velociraptorr","sp_allosaurus","sp_dimetrodonr","sp_suchomimus"],e=null;window.ASSET_AVAIL=A;try{e=new URLSearchParams(location.search).get("egg")}catch(x){}var m=(e&&A.indexOf(e)>=0)?e:D;window.ASSET_MAIN_RT=m;var L=[m].concat(R),s={};for(var i=0;i<L.length;i++){var k=L[i];if(!k||s[k]||A.indexOf(k)<0)continue;s[k]=1;document.write('<script src="species/'+k+'.js"><\/script>');}})();</script>
 </head>
 <body>
 <canvas id="c" width="1280" height="720" tabindex="0"></canvas>
@@ -14062,6 +14062,28 @@ const NEXT_WAIT = [1.25, 1.25, 1.1];   // 標的を噛み終えてから、次�
     },
   });
   const p6 = ['bite', 'idle', 'run', 'roar'];
+})();
+
+// 12-20 「まだデバッグ段階なので恐竜を選べるようにしといてください」: 画面の左下に、育てる恐竜と、幼体・若い個体の見せ方を選ぶ欄を出す。
+//   選ぶと URL の ?egg=・?anim= を替えて読み直す（種の絵は読み込みのときに決まるため）。
+(() => {
+  if (typeof document === 'undefined') return;
+  const mk = () => {
+    const A = window.ASSET_AVAIL || []; if (!A.length || document.getElementById('dbgPick')) return;
+    const name = k => { const s = typeof SPECIES === 'object' && SPECIES[_mainSpId(k)]; return (s && s.jp) || k.replace(/^sp_/, ''); };
+    const box = document.createElement('div'); box.id = 'dbgPick';
+    box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:9999;background:rgba(20,20,30,.82);color:#fff;font:13px system-ui,sans-serif;padding:5px 7px;border-radius:7px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:96vw';
+    const sel = (opts, cur) => { const s = document.createElement('select'); s.style.cssText = 'font-size:13px;max-width:46vw'; for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; if (v === cur) o.selected = true; s.append(o); } return s; };
+    const cur = window.ASSET_MAIN_RT || (typeof ASSET_MAIN === 'string' ? ASSET_MAIN : '');
+    const sp = sel(A.slice().sort((a, b) => name(a).localeCompare(name(b), 'ja')).map(k => [k, name(k)]), cur);
+    const an = sel([['fade', '幼体の見せ方：重ね合わせ'], ['cut', '幼体の見せ方：重ねない'], ['old', '幼体の見せ方：今までの8コマ']], typeof LiveAnim === 'object' ? LiveAnim.mode : 'fade');
+    const go = () => { const q = new URLSearchParams(location.search); q.set('egg', sp.value); q.set('anim', an.value); location.search = q.toString(); };
+    sp.onchange = go; an.onchange = go;
+    for (const el of [box, sp, an]) for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) el.addEventListener(ev, e => e.stopPropagation());
+    const lab = document.createElement('span'); lab.textContent = '恐竜：';
+    box.append(lab, sp, an); document.body.append(box);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mk); else mk();
 })();
 
 </script>
