@@ -6964,10 +6964,17 @@ const Snd = (() => {
       const lg = ctx.createRadialGradient(hx, gy - 40, 20, hx, gy - 40, 300);
       lg.addColorStop(0, 'rgba(255,246,210,0.30)'); lg.addColorStop(1, 'rgba(255,246,210,0)');
       ctx.fillStyle = lg; ctx.fillRect(hx - 320, gy - 340, 640, 400);
-      P.anc = P.hero.draw(ctx, { x: hx + 30, y: gy - jump, ppm, growth: P.growth, flip: false });
+      const ksh = P.kShift || 0;   // 12-21 お姉さんを右に立たせる場所が足りないとき、恐竜を左へずらす量(下で決める)
+      P.anc = P.hero.draw(ctx, { x: hx + 30 - ksh, y: gy - jump, ppm, growth: P.growth, flip: false });
       // お姉さんの全身(恐竜の足もとの手前。左のフキダシと重ねない)。SD 同士で釣り合う大きさ(高さ約190px)にする
       const pose = P.decided ? 'cheer' : (P.line && P.line.pose) || 'stand';
-      Trainer.full(ctx, { x: hx + 70 - P.growth * 10, y: gy + 14, ppm: 100, pose: kpose(pose), t, expr: P.line && P.line.expr });
+      // 12-21 「他の恐竜でもお姉さんかぶっている」: 恐竜の絵に重ねず、恐竜が向いている右に間をあけて立たせる
+      //   (Astra の見立て: 左に立たせると小さい種と背中合わせに見える・大きい種で足もとの手前に立つと踏まれそうに見える)。
+      //   右に場所が無い(ティラノなど大きい種)ときは、恐竜を左へ最大 160px ずらして、お姉さんの右端を 1020px までに収める
+      const KPPM = 100, khw = KPPM * 0.42, kb = P.anc && P.anc.bbox, KMAX = 1020;
+      let kxx = hx + 70 - P.growth * 10;
+      if (kb) { kxx = kb.x1 + 24 + khw; const need = kxx + khw - KMAX; P.kShift = clamp(ksh + need, 0, 160); }
+      Trainer.full(ctx, { x: Math.min(kxx, KMAX - khw), y: gy + 14, ppm: KPPM, pose: kpose(pose), t, flip: true, expr: P.line && P.line.expr });
       FX.world.draw(ctx);
       if (typeof BgRanch !== 'undefined') BgRanch.front(ctx, { t, tod: P.tod });
 
@@ -7530,11 +7537,11 @@ const Snd = (() => {
       ctx.restore();
     }
     // お姉さんの全身(大きさの対比)。恐竜の右の空きの中央に
-    const kx = clamp((cx + len * 0.5 + W) / 2 + 20, cx + len * 0.5 + 70, W - 80);
-    Trainer.full(ctx, { x: kx, y: gy, ppm, pose: pop ? 'cheer' : 'stand', t, flip: true, expr: pop ? 'joy' : 'surprise' });
-    const kh = 1.62 * ppm;
-    ctx.save(); ctx.strokeStyle = rgba(INK, 0.7); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(kx - 44, gy); ctx.lineTo(kx - 44, gy - kh); ctx.moveTo(kx - 52, gy - kh); ctx.lineTo(kx - 36, gy - kh); ctx.moveTo(kx - 52, gy); ctx.lineTo(kx - 36, gy); ctx.stroke(); ctx.restore();
-    otext(ctx, '1.62m', kx - 54, gy - kh * 0.5, { size: 20, font: FONT.num, italic: true, fill: INK, stroke: '#fff', lw: 5, align: 'right', base: 'middle' });
+    // 12-21 「小さい恐竜だと踏み潰されてる感じ」: お姉さんは恐竜の ppm につられず、どの種でも同じ大きさ(高さ約186px)。
+    //   本当の大きさの比べではなくなるので、お姉さんの「1.62m」の物差しは外した(比べるのは前回と今の恐竜どうし)
+    const KPPM = 100, kx1 = a1 && a1.bbox ? a1.bbox.x1 : cx + len * 0.5;
+    const kx = clamp((kx1 + W) / 2 + 20, kx1 + 24 + KPPM * 0.42, W - 80);
+    Trainer.full(ctx, { x: kx, y: gy, ppm: KPPM, pose: pop ? 'cheer' : 'stand', t, flip: true, expr: pop ? 'joy' : 'surprise' });
     // グググ…
     if (gu > 0.02 && !pop) {
       const k = clamp(gu * 3);
@@ -7739,8 +7746,11 @@ const Snd = (() => {
       ctx.fillStyle = '#5a3c62'; ctx.fillRect(b.x0, gy, b.w, b.y1 - gy);
       glow(ctx, b.cx, gy - 40, b.w * 0.5, '#ffd28a', 0.5);
       const x = b.cx - 50;
-      Rex.draw(ctx, { anim: 'happy', t: lt, x, y: gy, ppm: DPPM, growth: g });
-      Trainer.full(ctx, { x: Math.min(b.x1 - 50, x + len * 0.5 + 40), y: gy, ppm: DPPM * 1.15 * 1.8, pose: Img.has('sd_kanna/heart') ? 'heart' : 'wave', t: lt, flip: true });   // SD どうしで釣り合う大きさ
+      // 12-21 お姉さんと並ぶコマは、恐竜を種の大小を縮めた倍率(adultPpm)で描く(実寸の DPPM だと 0.5m の種が 23px になり、お姉さんが巨人に見えた)。
+      //   お姉さんは前と同じ大きさのまま、恐竜の絵の右端から間をあけて立たせる
+      const ab = Rex.draw(ctx, { anim: 'happy', t: lt, x, y: gy, ppm: adultPpm(Rex, 460), growth: g });
+      const bx1 = ab && ab.bbox ? ab.bbox.x1 : x + len * 0.5;
+      Trainer.full(ctx, { x: Math.min(b.x1 - 50, bx1 + 24 + DPPM * 2.07 * 0.42), y: gy, ppm: DPPM * 1.15 * 1.8, pose: Img.has('sd_kanna/heart') ? 'heart' : 'wave', t: lt, flip: true });   // SD どうしで釣り合う大きさ
       // ハート型は使わず、光の粒
       for (let j = 0; j < 8; j++) { const u = fract(lt * 0.5 + hash2(j, 9)); ctx.fillStyle = rgba('#fff2c0', 0.9 * (1 - u)); const p = starPath(b.x0 + hash2(j, 2) * b.w, gy - 40 - u * 160, 6, 2.5, 4); ctx.fill(p); }
     } else {
@@ -7750,8 +7760,9 @@ const Snd = (() => {
       glow(ctx, b.cx, gy - 30, b.w * 0.45, '#9fb4ff', 0.3);
       // 眠る恐竜のそばで、お姉さんが座って見守る(座った絵があるときだけ)
       const sitK = Img.has('sd_kanna/sit');
-      Rex.draw(ctx, { anim: 'sleep', t: lt, x: sitK ? b.cx + 40 : b.cx, y: gy, ppm: DPPM, growth: g });
-      if (sitK) Trainer.full(ctx, { x: Math.max(b.x0 + 70, b.cx + 40 - len * 0.5 - 30), y: gy, ppm: DPPM * 1.15 * 1.8, pose: 'sit', t: lt });
+      const sb = Rex.draw(ctx, { anim: 'sleep', t: lt, x: sitK ? b.cx + 40 : b.cx, y: gy, ppm: adultPpm(Rex, 460), growth: g });   // 12-21 お姉さんと並ぶので、上の bond のコマと同じ倍率
+      const sx0 = sb && sb.bbox ? sb.bbox.x0 : b.cx + 40 - len * 0.5;
+      if (sitK) Trainer.full(ctx, { x: Math.max(b.x0 + 70, sx0 - 24 - DPPM * 2.07 * 0.42), y: gy, ppm: DPPM * 1.15 * 1.8, pose: 'sit', t: lt });
     }
     // 成長の段階の縦書きの箱
     const stg = GS.stageName(age), m = vmeasure(stg, { size: 30 }), ay = b.y0 + 26;   // 12-05「ゲーム時空」: 年齢ではなく成長の段階
@@ -8870,7 +8881,10 @@ const Snd = (() => {
         const lenM = Rex.metrics(g).lenM, ppm = adultPpm(Rex, 470);   // 倍率は大人に合わせる
         ctx.save(); ctx.globalAlpha = 0.3; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(ox, gy + 4, lenM * ppm * 0.48, 15, 0, 0, TAU); ctx.fill(); ctx.restore();
         a = E.rex.draw(ctx, { x: ox, y: gy, ppm, growth: g, flip: false });
-        Trainer.full(ctx, { x: ox + lenM * ppm * 0.5 + 40, y: gy + 4, ppm: ppm * 1.05 * TRK, pose: t > T_TITLE ? 'cheer' : 'wave', t, flip: true, expr: 'joy' });
+        // 12-21 「小さい恐竜だと踏み潰されてる感じ」「他の恐竜でもお姉さんかぶっている」: お姉さんは恐竜の大きさにつられず、どの種でも同じ大きさ
+        //   (前はティラノの釣り合いの ppm×1.05×1.8 だったので、0.5m の種では画面に足しか入らなかった)。恐竜の絵の右端から間をあけて立たせる
+        const KPPM = 84, kbx = a && a.bbox ? a.bbox.x1 : ox + lenM * ppm * 0.5;
+        Trainer.full(ctx, { x: kbx + 28 + KPPM * 0.42, y: gy + 4, ppm: KPPM, pose: t > T_TITLE ? 'cheer' : 'wave', t, flip: true, expr: 'joy' });
       }
       FX.world.draw(ctx);
       if (typeof BgRanch !== 'undefined') BgRanch.front(ctx, { t, tod: 'evening' });
